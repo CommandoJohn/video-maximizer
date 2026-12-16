@@ -19,3 +19,6 @@ Fills the browser window with the video (YouTube or any site) and hides the site
 - The tab moves into a bare popup window, same size and position, with no tabs, toolbar or bookmarks bar
 - Restoring puts the tab back where it was
 - YouTube keyboard keys (space, arrows, J/K/L, M) still work
+- Move the mouse: a timeline shows at the bottom with a playhead, time, and YouTube's "most replayed" heat map; it fades after 2.5 s
+- Click or drag on the timeline to seek
+- Hold the left mouse button on the video and drag left / right to scrub (full window width = whole video)

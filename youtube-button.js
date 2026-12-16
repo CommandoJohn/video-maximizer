@@ -2,6 +2,12 @@
 (() => {
   const ID = 'vmx-yt-button';
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  // After the extension is reloaded, the old copy of this script is cut off from the extension
+  // but its button stays on the page and does nothing. Each copy marks its own button, so a
+  // new copy can spot a dead one and replace it.
+  const TOKEN = Math.random().toString(36).slice(2);
+  if (window.__vmxButtonLoaded) return; // this copy already running in this page
+  window.__vmxButtonLoaded = true;
 
   function makeButton() {
     const btn = document.createElement('button');
@@ -33,15 +39,27 @@
     svg.append(frame, screen);
     btn.append(svg);
 
+    btn.dataset.vmx = TOKEN;
     btn.addEventListener('click', e => {
       e.stopPropagation();
-      chrome.runtime.sendMessage({ type: 'vmx-toggle' });
+      try {
+        chrome.runtime.sendMessage({ type: 'vmx-toggle' }).catch(err =>
+          console.warn('[Video Maximizer] button message failed:', err));
+      } catch (err) {
+        // Extension was reloaded: this button is dead. Remove it; reload the page to get a new one.
+        console.warn('[Video Maximizer] extension was reloaded, reload the page:', err);
+        btn.remove();
+      }
     });
     return btn;
   }
 
   function ensureButton() {
-    if (document.getElementById(ID)) return;
+    const existing = document.getElementById(ID);
+    if (existing) {
+      if (existing.dataset.vmx === TOKEN) return;
+      existing.remove(); // a dead button from before the extension was reloaded
+    }
     const fullscreen = document.querySelector('.ytp-fullscreen-button');
     const controls = document.querySelector('.ytp-right-controls') || document.querySelector('.ytp-chrome-controls');
     if (!fullscreen && !controls) return;

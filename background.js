@@ -34,10 +34,14 @@ async function enter(tab) {
   });
   if (win.type !== 'normal') return; // already in a bare window
 
-  await chrome.windows.create({
-    tabId: tab.id, type: 'popup', focused: true,
-    left: win.left, top: win.top, width: win.width, height: win.height,
-  });
+  // Size the popup from the YouTube tab's own window. Brave tends to reuse the size of the
+  // last popup (or another window), so set the bounds again after creating it.
+  const bounds = { left: win.left, top: win.top, width: win.width, height: win.height };
+  const popup = await chrome.windows.create({ tabId: tab.id, type: 'popup', focused: true, ...bounds });
+  const fit = () => chrome.windows.update(popup.id,
+    win.state === 'maximized' ? { state: 'maximized' } : { state: 'normal', ...bounds }).catch(() => {});
+  await fit();
+  setTimeout(fit, 200); // once more after the window manager has settled
 }
 
 async function exit(tabId, st, undoPage) {
@@ -91,6 +95,15 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 // The button in the YouTube player was clicked.
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type === 'vmx-toggle' && sender.tab) toggle(sender.tab);
+});
+
+// On install / reload, add the button to YouTube tabs that are already open
+// (the browser only injects content scripts into pages loaded after this).
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
+  for (const t of tabs) {
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js'] }).catch(() => {});
+  }
 });
 
 chrome.tabs.onRemoved.addListener(tabId => chrome.storage.session.remove(key(tabId)));
