@@ -443,6 +443,9 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   };
   let skipOff = new Set();
   chrome.storage.local.get('skipOff').then(r => { skipOff = new Set(r.skipOff || []); }).catch(() => {});
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.skipOff) skipOff = new Set(changes.skipOff.newValue || []);
+  });
 
   let lastT = null;
   const adShowing = () => isYouTube && !!document.querySelector('.html5-video-player.ad-showing');
@@ -455,6 +458,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     loadBoard();
     if (drag || video.seeking || adShowing()) return;
     if (!board.quality) { board.quality = true; setQuality(); }
+    if (window.__vmxSkip?.alive()) return; // youtube-skip.js does the skipping; this is for embedded players
     const t = video.currentTime, prev = lastT;
     lastT = t;
     for (const s of sponsors()) {
@@ -974,5 +978,5 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     tellParent();
   });
 
-  window.__vmx = { set, probe, isOn: () => on };
+  window.__vmx = { set, probe, isOn: () => on, busy: () => !!drag, flash };
 })();

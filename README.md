@@ -34,7 +34,7 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 - YouTube: the picture quality is set to fit the window ("Premium" quality when your account has it); the label is next to the camera button. Restored when you leave
 - YouTube: the **lock** button gives the window the video's shape (no black bars). After you resize the window it snaps back to that shape. The choice is remembered
 - YouTube: the **camera** button saves the current picture as a full-size PNG
-- YouTube: sponsors, self-promotion, subscribe reminders and intros are skipped while maximized (colored on the timeline). The **SKIP** button chooses which. To watch one anyway, go back or click into it. Marks come from [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA 4.0); only 4 characters of the video id's hash are sent there, not the id
+- YouTube: sponsors, self-promotion, subscribe reminders and intros are skipped everywhere on YouTube, maximized or not, and shown in color on the timeline. The skip button in YouTube's player (or **SKIP** when maximized) chooses which. To watch one anyway, press **Undo** in the notice, go back or click into it. Marks come from [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA 4.0); only 4 characters of the video id's hash are sent there, not the id
 - Click or drag on the timeline to seek
 - Hold the left mouse button on the video and drag left / right to scrub (full window width = whole video)
 - Hold **Shift** while dragging to scrub 10x slower, for precise positioning (works on the timeline too)

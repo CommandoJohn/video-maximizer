@@ -170,6 +170,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // the reply comes later
 });
 
+// Which video is in the player of the page (or the miniplayer)?
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-video-id' || !sender.tab) return;
+  chrome.scripting.executeScript({
+    target: { tabId: sender.tab.id, frameIds: [sender.frameId] },
+    world: 'MAIN',
+    func: () => document.getElementById('movie_player')?.getPlayerResponse?.()?.videoDetails?.videoId ?? null,
+  }).then(([res]) => reply(res?.result ?? null), () => reply(null));
+  return true; // the reply comes later
+});
+
 // Sponsor parts of a video from SponsorBlock (sponsor.ajay.app). Only the first 4 characters of
 // the video id's hash are sent: the answer covers many videos, and ours is picked out here, so the
 // service is not told which video is being watched.
@@ -274,7 +285,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 chrome.runtime.onInstalled.addListener(async () => {
   const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
   for (const t of tabs) {
-    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js', 'youtube-skip.js'] }).catch(() => {});
   }
 });
 
