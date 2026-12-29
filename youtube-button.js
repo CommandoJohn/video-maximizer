@@ -102,6 +102,33 @@
     }
   }, true);
 
+  // A double-click is also two clicks, and YouTube pauses / plays on the first one. So clicks on
+  // the picture are handled here (maximized or not): wait a moment, and do nothing if a second
+  // click follows.
+  const WAIT = 250;
+  let down = null, clickTimer = 0, undo = null;
+  const mainVideo = e => (e.target?.localName === 'video'
+    && e.target.closest('#movie_player:not(.ytp-player-minimized):not(.ad-showing), #shorts-player:not(.ad-showing)') ? e.target : null);
+  const toggle = v => { if (v.paused) v.play().catch(() => {}); else v.pause(); };
+
+  window.addEventListener('mousedown', e => { down = { x: e.clientX, y: e.clientY, at: e.timeStamp }; }, true);
+  window.addEventListener('click', e => {
+    const v = mainVideo(e);
+    if (!v || e.button !== 0 || !e.detail) return;
+    // Not a plain click: a drag (scrubbing), or a long press (YouTube's 2x speed).
+    if (down && (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.timeStamp - down.at > 400)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    clearTimeout(clickTimer);
+    if (e.detail === 1) {
+      undo = null;
+      clickTimer = setTimeout(() => { toggle(v); undo = v; }, WAIT);
+    } else if (undo) { // a slow double-click: the first click already had its effect
+      toggle(undo);
+      undo = null;
+    }
+  }, true);
+
   // YouTube changes pages without reloading, so keep checking that the button is there.
   ensureButton();
   new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: true });
