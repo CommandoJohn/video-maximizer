@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Video Maximizer",
-  "version": "1.1.1",
-  "description": "Fill the browser window with the video and hide the page and browser UI. Toggle with Alt+Shift+V or Esc.",
+  "version": "1.4.1",
+  "description": "Fill the browser window with the video (YouTube, Twitch, Areena, SharePoint and most other players) and hide the page and browser UI. Toggle with Alt+Shift+V or Esc.",
   "permissions": ["scripting", "storage", "activeTab"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
@@ -13,7 +13,11 @@
       "run_at": "document_idle"
     }
   ],
-  "action": { "default_title": "Maximize video (Alt+Shift+V)" },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": {
+    "default_title": "Maximize video (Alt+Shift+V)",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" }
+  },
   "commands": {
     "toggle-maximize": {
       "suggested_key": { "default": "Alt+Shift+V" },

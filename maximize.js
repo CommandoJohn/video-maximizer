@@ -1,23 +1,45 @@
-// Injected into the page. Makes the biggest video fill the whole window and hides everything else.
-// Adds a timeline overlay (with YouTube's "most replayed" heat map) that shows on mouse move,
-// and drag-to-scrub: hold the left mouse button on the video and move left / right.
+// Injected into every frame of the page. Makes the main video fill the whole window and hides
+// everything else.
+// - YouTube: the bare <video> fills the window, with our own timeline overlay (heat map included).
+// - Other sites (Twitch, Areena, SharePoint, ...): the whole player box fills the window, so the
+//   site's own controls and subtitles keep working.
+// - Video inside an iframe: the frame with the video fills its iframe, and each parent frame
+//   fills the window with that iframe.
+// Drag-to-scrub everywhere: hold the left mouse button on the video and move left / right
+// (hold Shift while dragging for fine scrubbing).
 (() => {
   if (window.__vmx) return;
 
-  const CSS = `
-html.vmx-on, html.vmx-on body { overflow: hidden !important; background: #000 !important; }
-html.vmx-on body * { visibility: hidden !important; }
-html.vmx-on .vmx-anc {
+  // Rules used both in the page and inside any shadow roots on the way to the target.
+  const RULES = `
+.vmx-anc {
   transform: none !important; filter: none !important; perspective: none !important;
   contain: none !important; will-change: auto !important; backdrop-filter: none !important;
+  container-type: normal !important; content-visibility: visible !important; z-index: auto !important;
+  opacity: 1 !important; isolation: auto !important; mix-blend-mode: normal !important;
+  clip-path: none !important; mask: none !important;
 }
-html.vmx-on .vmx-target {
+.vmx-anc > :not(.vmx-anc):not(.vmx-target) { visibility: hidden !important; }
+.vmx-target {
   visibility: visible !important; position: fixed !important; inset: 0 !important;
   width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important;
-  margin: 0 !important; padding: 0 !important; border: 0 !important; transform: none !important;
-  object-fit: contain !important; background: #000 !important; z-index: 2147483646 !important;
+  min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;
+  border: 0 !important; transform: none !important; background: #000 !important;
+  z-index: 2147483646 !important; box-sizing: border-box !important;
 }
+.vmx-fill {
+  position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important;
+  max-width: none !important; max-height: none !important; min-width: 0 !important; min-height: 0 !important;
+  margin: 0 !important; transform: none !important;
+}
+video.vmx-target, video.vmx-fill { object-fit: contain !important; background: #000 !important; }
+`;
+  const CSS = `
+html.vmx-on, html.vmx-on body { overflow: hidden !important; background: #000 !important; }
 html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
+` + RULES;
+  const SHADOW_CSS = RULES + `
+:host(.vmx-anc) > :not(.vmx-anc):not(.vmx-target) { visibility: hidden !important; }
 `;
 
   // Styles inside the overlay's shadow root (kept apart from the site's CSS).
@@ -40,22 +62,60 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
 .time { position: absolute; left: 28px; bottom: 12px; font-size: 20px; text-shadow: 0 0 4px #000; }
 `;
 
+  const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
+
   let on = false, target = null, video = null, styleEl = null, idleTimer = null;
+  let ancs = [], fills = [], shadowStyles = [];
   let ui = null, rafId = 0, shown = false, overBar = false, drag = null, suppressClick = false;
 
   const area = el => { const r = el.getBoundingClientRect(); return r.width * r.height; };
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const SLOW = 10; // Shift + drag scrubs this many times slower
 
-  function findTarget() {
-    const videos = [...document.querySelectorAll('video')].filter(v => area(v) > 0);
-    if (videos.length) {
-      const playing = videos.filter(v => !v.paused && v.readyState > 0);
-      const pool = playing.length ? playing : videos;
-      return pool.sort((a, b) => area(b) - area(a))[0];
+  // Parent element, stepping out of shadow roots to their host.
+  const parentOf = el => el.parentElement || (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
+
+  // querySelectorAll that also looks inside (open) shadow roots.
+  function deepAll(sel, root = document, out = []) {
+    out.push(...root.querySelectorAll(sel));
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) deepAll(sel, el.shadowRoot, out);
+    return out;
+  }
+
+  // The part of the element that is inside this frame's viewport.
+  function visibleArea(el) {
+    const r = el.getBoundingClientRect();
+    const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
+    const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+
+  // Biggest visible video in this frame, playing ones first.
+  function bestVideo() {
+    const vids = deepAll('video')
+      .map(v => ({ v, a: visibleArea(v), p: !v.paused && v.readyState > 0 }))
+      .filter(x => x.a > 0 && getComputedStyle(x.v).visibility !== 'hidden');
+    vids.sort((a, b) => (b.p - a.p) || (b.a - a.a));
+    return vids[0] || null;
+  }
+
+  function probe() {
+    const b = bestVideo();
+    return b ? { area: b.a, playing: b.p } : null;
+  }
+
+  // The site's player box: the highest ancestor that is about the same size as the video.
+  // It holds the site's controls and subtitles.
+  function playerBox(v) {
+    const vr = v.getBoundingClientRect();
+    let best = v;
+    for (let el = parentOf(v); el && el !== document.body && el !== document.documentElement; el = parentOf(el)) {
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) continue; // display: contents wrapper
+      if (r.width > vr.width * 1.08 + 24 || r.height > vr.height * 1.08 + 24) break;
+      best = el;
     }
-    // No video in this page: fall back to the biggest embedded frame (e.g. an embedded YouTube player).
-    const frames = [...document.querySelectorAll('iframe')].filter(f => area(f) > 200 * 100);
-    return frames.sort((a, b) => area(b) - area(a))[0] || null;
+    return best;
   }
 
   function fmt(s) {
@@ -65,7 +125,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
   }
 
-  // ---------- overlay ----------
+  // ---------- overlay (only when the bare video fills the window) ----------
 
   function el(tag, cls, parent) {
     const e = document.createElement(tag);
@@ -76,7 +136,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
 
   function buildUI() {
     const host = document.createElement('div');
-    // Lives directly under <html>, so the "hide everything in body" rule doesn't touch it.
+    // Lives directly under <html>, outside everything that gets hidden.
     host.style.cssText = 'all: initial; position: fixed !important; left: 0; right: 0; bottom: 0; height: 150px;'
       + 'z-index: 2147483647 !important; visibility: visible !important; opacity: 0; transition: opacity .25s;'
       + 'pointer-events: none; color: #fff; font: 500 16px/1.2 system-ui, sans-serif;';
@@ -152,23 +212,25 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     rafId = 0;
     if (!ui || !video) return;
     const d = video.duration || 0;
+    const seekable = isFinite(d) && d > 0; // live streams have no fixed length
+    ui.bar.style.display = seekable ? '' : 'none';
     const scrubbing = drag && (drag.moved || drag.mode === 'bar');
     const t = scrubbing ? drag.t : video.currentTime;
-    const f = d ? clamp(t / d, 0, 1) : 0;
+    const f = seekable ? clamp(t / d, 0, 1) : 0;
     ui.played.style.width = f * 100 + '%';
     ui.head.style.left = f * 100 + '%';
     let bufEnd = 0;
     for (let i = 0; i < video.buffered.length; i++) {
       if (video.buffered.start(i) <= video.currentTime + 1) bufEnd = Math.max(bufEnd, video.buffered.end(i));
     }
-    ui.buf.style.width = (d ? clamp(bufEnd / d, 0, 1) : 0) * 100 + '%';
-    ui.time.textContent = `${fmt(t)} / ${fmt(d)}`;
+    ui.buf.style.width = (seekable ? clamp(bufEnd / d, 0, 1) : 0) * 100 + '%';
+    ui.time.textContent = seekable ? `${fmt(t)} / ${fmt(d)}` : 'LIVE';
 
     if (scrubbing) {
       ui.tip.style.display = 'block';
       ui.tip.style.left = f * 100 + '%';
       ui.tip.textContent = fmt(t);
-    } else if (overBar && !drag && ui.hoverX != null) {
+    } else if (overBar && !drag && ui.hoverX != null && seekable) {
       const hf = barFraction(ui.hoverX);
       ui.tip.style.display = 'block';
       ui.tip.style.left = hf * 100 + '%';
@@ -219,6 +281,19 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     pumpSeek();
   }
 
+  // True when a press on this element should start a scrub: the video itself, or (in a site's
+  // player) a big see-through layer over it. Never the site's buttons or sliders.
+  function onVideoSurface(n) {
+    if (!video || !(n instanceof Element)) return false;
+    if (n === video) return true;
+    if (target === video) return false;
+    let inside = false;
+    for (let e = n; e; e = parentOf(e)) if (e === target) { inside = true; break; }
+    if (!inside) return false;
+    if (n.closest('button, a, input, select, textarea, [role=button], [role=slider], [role=menu], [role=menuitem], [role=checkbox], [role=tab]')) return false;
+    return area(n) >= area(video) * 0.6;
+  }
+
   function onMouseMove(e) {
     document.documentElement.classList.remove('vmx-idle');
     if (ui) {
@@ -230,15 +305,24 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
 
     if (!drag || !video) return;
     const d = video.duration || 0;
+    const rate = e.shiftKey ? 1 / SLOW : 1; // Shift held: fine scrubbing
     if (drag.mode === 'bar') {
       drag.moved = true;
-      drag.t = barFraction(e.clientX) * d;
+      // Normally the playhead follows the cursor. Once Shift is used, it moves relative to the
+      // mouse for the rest of this drag, so letting go of Shift doesn't make it jump.
+      if (e.shiftKey) drag.relative = true;
+      const step = e.clientX - drag.lastX;
+      drag.lastX = e.clientX;
+      if (drag.relative) drag.t = clamp(drag.t + (step / ui.bar.getBoundingClientRect().width) * d * rate, 0, d);
+      else drag.t = barFraction(e.clientX) * d;
     } else {
-      const dx = e.clientX - drag.startX;
-      if (!drag.moved && Math.abs(dx) < 6) return; // a plain click, not a drag (yet)
+      if (!drag.moved && Math.abs(e.clientX - drag.startX) < 6) return; // a plain click, not a drag (yet)
       if (!drag.moved) { drag.moved = true; if (drag.wasPlaying) video.pause(); }
-      // Dragging across the whole window width = the whole video.
-      drag.t = clamp(drag.startT + (dx / window.innerWidth) * d, 0, d);
+      // Movement since the last event, so Shift can be pressed or released mid-drag.
+      const step = e.clientX - drag.lastX;
+      drag.lastX = e.clientX;
+      // Dragging across the whole window width = the whole video (10 widths with Shift).
+      drag.t = clamp(drag.t + (step / window.innerWidth) * d * rate, 0, d);
     }
     seekSoon(drag.t);
   }
@@ -246,11 +330,13 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   function onMouseDown(e) {
     if (e.button !== 0 || !video || !isFinite(video.duration)) return;
     const onBar = ui && e.target === ui.host;
-    if (!onBar && e.target !== video) return;
+    const hit = e.composedPath ? e.composedPath()[0] : e.target;
+    if (!onBar && !onVideoSurface(hit)) return;
     e.preventDefault();
     if (onBar) e.stopPropagation();
     drag = { mode: onBar ? 'bar' : 'video', startX: e.clientX, startT: video.currentTime,
-      t: video.currentTime, wasPlaying: !video.paused, moved: false };
+      t: video.currentTime, wasPlaying: !video.paused, moved: false,
+      lastX: e.clientX, relative: e.shiftKey };
     if (onBar) {
       if (drag.wasPlaying) video.pause();
       drag.t = barFraction(e.clientX) * video.duration;
@@ -271,7 +357,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
         video.currentTime = d.t;
         if (d.wasPlaying) video.play().catch(() => {});
       }
-      // Swallow the click that follows, so YouTube doesn't also toggle play/pause.
+      // Swallow the click that follows, so the site doesn't also toggle play/pause.
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 0);
     }
@@ -292,7 +378,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     }
   }
 
-  // Double-click exits. Caught first and stopped, so YouTube doesn't also go fullscreen.
+  // Double-click exits. Caught first and stopped, so the site doesn't also go fullscreen.
   function onDblClick(e) {
     if (!on) return;
     e.preventDefault();
@@ -306,42 +392,100 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     ['click', onClick], ['keydown', onKey], ['dblclick', onDblClick],
   ];
 
+  // ---------- on / off ----------
+
+  // tgt fills the window; vid is the video to scrub (if any); fillEls are the elements between
+  // the video and tgt, stretched to fill tgt.
+  function apply(tgt, vid, fillEls) {
+    const root = document.documentElement;
+    target = tgt; video = vid; fills = fillEls;
+    if (!styleEl) { styleEl = document.createElement('style'); styleEl.textContent = CSS; }
+    (document.head || root).appendChild(styleEl);
+
+    ancs = [];
+    for (let e = parentOf(tgt); e && e !== root; e = parentOf(e)) ancs.push(e);
+    ancs.forEach(e => e.classList.add('vmx-anc'));
+    tgt.classList.add('vmx-target');
+    fills.forEach(e => e.classList.add('vmx-fill'));
+
+    // Page CSS doesn't reach into shadow roots: give each one on the way its own copy.
+    const roots = new Set([tgt, ...fills, ...ancs].map(e => e.getRootNode()).filter(r => r instanceof ShadowRoot));
+    shadowStyles = [...roots].map(r => {
+      const s = document.createElement('style');
+      s.textContent = SHADOW_CSS;
+      r.appendChild(s);
+      return s;
+    });
+
+    root.classList.add('vmx-on');
+    if (video && tgt === video) { // bare video: add our timeline
+      ui = ui || buildUI();
+      root.appendChild(ui.host);
+    }
+    video?.addEventListener('seeked', pumpSeek);
+    for (const [ev, fn] of listeners) window.addEventListener(ev, fn, true);
+    onMouseMove({ target: null, clientX: null });
+    on = true;
+    window.dispatchEvent(new Event('resize')); // let the site's player re-layout
+  }
+
+  function teardown() {
+    const root = document.documentElement;
+    root.classList.remove('vmx-on', 'vmx-idle');
+    ancs.forEach(e => e.classList.remove('vmx-anc'));
+    fills.forEach(e => e.classList.remove('vmx-fill'));
+    target?.classList.remove('vmx-target');
+    shadowStyles.forEach(s => s.remove());
+    styleEl?.remove();
+    for (const [ev, fn] of listeners) window.removeEventListener(ev, fn, true);
+    clearTimeout(idleTimer);
+    cancelAnimationFrame(rafId); rafId = 0;
+    if (ui) { hide(); ui.host.remove(); ui.heatKey = ''; }
+    video?.removeEventListener('seeked', pumpSeek);
+    drag = null; overBar = false; seekPending = null;
+    target = null; video = null; ancs = []; fills = []; shadowStyles = [];
+    on = false;
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  // Ask the parent frame to fill the window with the iframe this frame is in.
+  function tellParent() {
+    if (window !== window.top) window.parent.postMessage({ __vmx: 'up' }, '*');
+  }
+
   function set(want) {
     if (want === on) return true;
-    const root = document.documentElement;
-    if (want) {
-      target = findTarget();
-      if (!target) return false;
-      video = target instanceof HTMLVideoElement ? target : null;
-      if (!styleEl) { styleEl = document.createElement('style'); styleEl.textContent = CSS; }
-      (document.head || root).appendChild(styleEl);
-      for (let el = target.parentElement; el && el !== root; el = el.parentElement) el.classList.add('vmx-anc');
-      target.classList.add('vmx-target');
-      root.classList.add('vmx-on');
-      if (video) {
-        ui = ui || buildUI();
-        root.appendChild(ui.host);
-        video.addEventListener('seeked', pumpSeek);
+    if (!want) { teardown(); return true; }
+
+    const b = bestVideo();
+    if (b) {
+      const v = b.v;
+      if (isYouTube) apply(v, v, []);
+      else {
+        const box = playerBox(v);
+        const between = [];
+        for (let e = v; e && e !== box; e = parentOf(e)) between.push(e);
+        apply(box, v, between);
       }
-      for (const [ev, fn] of listeners) window.addEventListener(ev, fn, true);
-      onMouseMove({ target: null, clientX: null });
     } else {
-      root.classList.remove('vmx-on', 'vmx-idle');
-      document.querySelectorAll('.vmx-anc').forEach(el => el.classList.remove('vmx-anc'));
-      target?.classList.remove('vmx-target');
-      styleEl?.remove();
-      for (const [ev, fn] of listeners) window.removeEventListener(ev, fn, true);
-      clearTimeout(idleTimer);
-      cancelAnimationFrame(rafId); rafId = 0;
-      if (ui) { hide(); ui.host.remove(); ui.heatKey = ''; }
-      video?.removeEventListener('seeked', pumpSeek);
-      drag = null; overBar = false; seekPending = null;
-      target = null; video = null;
+      // No video we can reach: fill the window with the biggest embedded frame instead.
+      const frames = deepAll('iframe').filter(f => visibleArea(f) > 200 * 100);
+      frames.sort((a, b) => visibleArea(b) - visibleArea(a));
+      if (!frames.length) return false;
+      apply(frames[0], null, []);
     }
-    on = want;
-    window.dispatchEvent(new Event('resize')); // let the site's player re-layout
+    tellParent();
     return true;
   }
 
-  window.__vmx = { set, isOn: () => on };
+  // A child frame maximized its video: fill the window with that child's iframe, then pass it up.
+  window.addEventListener('message', e => {
+    if (on || e.data?.__vmx !== 'up') return;
+    const frame = deepAll('iframe').find(f => f.contentWindow === e.source);
+    if (!frame) return;
+    apply(frame, null, []);
+    tellParent();
+  });
+
+  window.__vmx = { set, probe, isOn: () => on };
 })();

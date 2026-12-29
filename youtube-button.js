@@ -84,6 +84,24 @@
     console.info('[Video Maximizer] button added');
   }
 
+  // Double-click on the video maximizes it instead of YouTube's own fullscreen.
+  // Caught first (capture phase on window) and stopped, so YouTube never sees it.
+  window.addEventListener('dblclick', e => {
+    if (window.__vmx?.isOn()) return;          // already maximized: maximize.js restores
+    if (document.fullscreenElement) return;    // in YouTube fullscreen: let it exit as usual
+    const player = e.target?.closest?.('#movie_player, .html5-video-player');
+    if (!player) return;
+    if (e.target.closest('.ytp-chrome-bottom, .ytp-chrome-top, .ytp-ce-element, .ytp-popup')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    try {
+      chrome.runtime.sendMessage({ type: 'vmx-toggle' }).catch(err =>
+        console.warn('[Video Maximizer] double-click message failed:', err));
+    } catch (err) {
+      console.warn('[Video Maximizer] extension was reloaded, reload the page:', err);
+    }
+  }, true);
+
   // YouTube changes pages without reloading, so keep checking that the button is there.
   ensureButton();
   new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: true });

@@ -7,14 +7,33 @@ async function getState(tabId) {
   return (await chrome.storage.session.get(key(tabId)))[key(tabId)];
 }
 
-async function setPageMode(tabId, on) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['maximize.js'] });
+// Run in every frame of the tab (videos often sit in iframes). If some frame refuses,
+// fall back to the top frame only.
+async function runAll(tabId, what) {
+  try {
+    return await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, ...what });
+  } catch {
+    return chrome.scripting.executeScript({ target: { tabId }, ...what });
+  }
+}
+
+// Maximize: ask every frame for its best video, then maximize in the frame with the best one
+// (playing first, then biggest). That frame tells its parent frames to fill the window with it.
+async function pageOn(tabId) {
+  await runAll(tabId, { files: ['maximize.js'] });
+  const probes = await runAll(tabId, { func: () => window.__vmx?.probe() ?? null });
+  const best = probes.filter(p => p.result)
+    .sort((a, b) => (b.result.playing - a.result.playing) || (b.result.area - a.result.area))[0];
   const [res] = await chrome.scripting.executeScript({
-    target: { tabId },
-    func: want => window.__vmx.set(want),
-    args: [on],
+    target: { tabId, frameIds: [best ? best.frameId : 0] },
+    func: () => window.__vmx.set(true),
   });
   return res?.result === true;
+}
+
+// Restore every frame.
+async function pageOff(tabId) {
+  await runAll(tabId, { func: () => window.__vmx?.set(false) });
 }
 
 function flashError(tabId) {
@@ -25,7 +44,7 @@ function flashError(tabId) {
 
 async function enter(tab) {
   let ok = false;
-  try { ok = await setPageMode(tab.id, true); } catch { /* e.g. brave:// pages */ }
+  try { ok = await pageOn(tab.id); } catch { /* e.g. brave:// or edge:// pages */ }
   if (!ok) return flashError(tab.id);
 
   const win = await chrome.windows.get(tab.windowId);
@@ -44,9 +63,9 @@ async function enter(tab) {
   setTimeout(fit, 200); // once more after the window manager has settled
 }
 
-async function exit(tabId, st, undoPage) {
+async function exit(tabId, st) {
   await chrome.storage.session.remove(key(tabId));
-  if (undoPage) { try { await setPageMode(tabId, false); } catch { /* page gone or reloaded */ } }
+  try { await pageOff(tabId); } catch { /* page gone or reloaded */ }
 
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab) return;
@@ -76,7 +95,7 @@ async function exit(tabId, st, undoPage) {
 async function toggle(tab) {
   if (!tab?.id) return;
   const st = await getState(tab.id);
-  if (st) await exit(tab.id, st, true);
+  if (st) await exit(tab.id, st);
   else await enter(tab);
 }
 
@@ -86,10 +105,12 @@ chrome.commands.onCommand.addListener((cmd, tab) => {
 
 chrome.action.onClicked.addListener(tab => toggle(tab));
 
-// Esc pressed inside the page: the page already undid its styling, just move the tab back.
+// Esc / double-click inside a frame: that frame already restored itself. Restore the other
+// frames too, and move the tab back.
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type !== 'vmx-exit' || !sender.tab) return;
-  getState(sender.tab.id).then(st => st && exit(sender.tab.id, st, false));
+  const tabId = sender.tab.id;
+  getState(tabId).then(st => (st ? exit(tabId, st) : pageOff(tabId)).catch(() => {}));
 });
 
 // The button in the YouTube player was clicked.
