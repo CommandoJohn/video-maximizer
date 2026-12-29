@@ -87,6 +87,11 @@
   // Double-click on the video maximizes it instead of YouTube's own fullscreen.
   // Caught first (capture phase on window) and stopped, so YouTube never sees it.
   window.addEventListener('dblclick', e => {
+    if (mainVideo(e) && sideOf(e)) { // near an edge: the click handler below jumps instead
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (window.__vmx?.isOn()) return;          // already maximized: maximize.js restores
     if (document.fullscreenElement) return;    // in YouTube fullscreen: let it exit as usual
     const player = e.target?.closest?.('#movie_player, .html5-video-player');
@@ -111,6 +116,86 @@
     && e.target.closest('#movie_player:not(.ytp-player-minimized):not(.ad-showing), #shorts-player:not(.ad-showing)') ? e.target : null);
   const toggle = v => { if (v.paused) v.play().catch(() => {}); else v.pause(); };
 
+  // Double-click near the left / right edge jumps 5 s, and each further quick click 5 s more.
+  // The area has a curved inner side, like in YouTube's phone app, and it is drawn exactly where
+  // clicks count: faintly for a moment when the mouse comes on it, brighter on a jump.
+  const JUMP = 5;
+  const ZONE = 0.28, CURVE = 0.3; // width of the area (share of the picture), and how much of that is curve
+  const sideOf = e => {
+    const r = e.target.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    const w = ZONE * (1 - CURVE + CURVE * Math.sqrt(Math.max(0, 1 - (2 * y - 1) ** 2)));
+    return x < w ? -1 : x > 1 - w ? 1 : 0;
+  };
+
+  let zone = null, zoneTimer = 0, busyUntil = 0, total = 0;
+  function makeZone() {
+    const box = document.createElement('div');
+    box.id = 'vmx-jump';
+    const arrows = document.createElementNS(SVG_NS, 'svg');
+    arrows.setAttribute('viewBox', '0 0 48 20');
+    arrows.style.cssText = 'display:block;width:54px;height:22px;fill:#fff';
+    for (const x of [2, 17, 32]) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', `M${x} 2l14 8-14 8z`);
+      arrows.append(p);
+    }
+    const text = document.createElement('div');
+    box.append(arrows, text);
+    return { box, arrows, text };
+  }
+
+  function showZone(v, side, label, strong) {
+    zone ??= makeZone();
+    const { box, arrows, text } = zone;
+    const max = window.__vmx?.isOn();
+    // Inside the player, so that YouTube's controls stay on top; maximized, everything in the
+    // player is hidden, so on the page itself.
+    const parent = max ? document.documentElement : v.closest('.html5-video-player') || document.documentElement;
+    if (box.parentElement !== parent) parent.append(box);
+    const r = v.getBoundingClientRect(), fixed = parent === document.documentElement;
+    const p = fixed ? { left: 0, top: 0 } : parent.getBoundingClientRect();
+    const w = r.width * ZONE, curve = `${CURVE * 100}% 50%`;
+    box.style.cssText = `position:${fixed ? 'fixed' : 'absolute'};z-index:${fixed ? 2147483646 : 20};pointer-events:none;box-sizing:border-box;`
+      + `left:${r.left - p.left + (side < 0 ? 0 : r.width - w)}px;top:${r.top - p.top}px;width:${w}px;height:${r.height}px;`
+      + 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;'
+      + `border-${side < 0 ? 'top-right' : 'top-left'}-radius:${curve};border-${side < 0 ? 'bottom-right' : 'bottom-left'}-radius:${curve};`
+      + `border-${side < 0 ? 'right' : 'left'}:2px solid rgba(255,255,255,${strong ? 0.6 : 0.35});`
+      + `background:${strong ? 'rgba(130,130,130,.45)' : 'rgba(60,60,60,.22)'};`
+      + `color:#fff;font:500 ${strong ? 24 : 18}px/1.2 system-ui,sans-serif;text-shadow:0 0 5px #000;opacity:1;transition:opacity .12s`;
+    arrows.style.transform = side < 0 ? 'scaleX(-1)' : '';
+    arrows.style.filter = 'drop-shadow(0 0 3px rgba(0,0,0,.8))';
+    text.textContent = label;
+    text.style.opacity = arrows.style.opacity = strong ? 1 : 0.7;
+    clearTimeout(zoneTimer);
+    zoneTimer = setTimeout(hideZone, strong ? 350 : 300);
+  }
+  function hideZone() {
+    clearTimeout(zoneTimer);
+    if (zone) zone.box.style.opacity = '0';
+  }
+
+  function jump(v, side, first) {
+    const end = isFinite(v.duration) ? v.duration : Infinity;
+    v.currentTime = Math.max(0, Math.min(v.currentTime + side * JUMP, end));
+    total = first ? JUMP : total + JUMP;
+    busyUntil = performance.now() + 350;
+    showZone(v, side, `${side < 0 ? '\u2212' : '+'}${total} s`, true);
+    // The arrows light up one after another, in the direction of the jump.
+    [...zone.arrows.children].forEach((p, i) => p.animate([{ opacity: 0.25 }, { opacity: 1 }],
+      { duration: 120, delay: i * 70, fill: 'backwards' }));
+  }
+
+  // The faint hint, once each time the mouse comes on the area.
+  let hinted = 0;
+  window.addEventListener('mousemove', e => {
+    if (performance.now() < busyUntil) return; // a jump is being shown
+    const v = !e.buttons && mainVideo(e), side = v ? sideOf(e) : 0;
+    if (side === hinted) return;
+    hinted = side;
+    if (side) showZone(v, side, `${JUMP} s`, false);
+    else hideZone();
+  }, { capture: true, passive: true });
+
   window.addEventListener('mousedown', e => { down = { x: e.clientX, y: e.clientY, at: e.timeStamp }; }, true);
   window.addEventListener('click', e => {
     const v = mainVideo(e);
@@ -123,10 +208,14 @@
     if (e.detail === 1) {
       undo = null;
       clickTimer = setTimeout(() => { toggle(v); undo = v; }, WAIT);
-    } else if (undo) { // a slow double-click: the first click already had its effect
+      return;
+    }
+    if (undo) { // a slow double-click: the first click already had its effect
       toggle(undo);
       undo = null;
     }
+    const side = sideOf(e);
+    if (side) jump(v, side, e.detail === 2);
   }, true);
 
   // YouTube changes pages without reloading, so keep checking that the button is there.

@@ -19,7 +19,7 @@
   opacity: 1 !important; isolation: auto !important; mix-blend-mode: normal !important;
   clip-path: none !important; mask: none !important;
 }
-.vmx-anc > :not(.vmx-anc):not(.vmx-target) { visibility: hidden !important; }
+.vmx-anc > :not(.vmx-anc):not(.vmx-target):not(.vmx-info) { visibility: hidden !important; }
 .vmx-target {
   visibility: visible !important; position: fixed !important; inset: 0 !important;
   width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important;
@@ -36,7 +36,17 @@ video.vmx-target, video.vmx-fill { object-fit: contain !important; background: #
 `;
   const CSS = `
 html.vmx-on, html.vmx-on body { overflow: hidden !important; background: #000 !important; }
-html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
+html.vmx-on.vmx-idle:not(.vmx-scrolled), html.vmx-on.vmx-idle:not(.vmx-scrolled) * { cursor: none !important; }
+html.vmx-scrolled video.vmx-target { transform: translateY(calc(-1 * var(--vmx-y))) !important; }
+.vmx-info { visibility: hidden !important; }
+html.vmx-scrolled .vmx-info {
+  visibility: visible !important; position: fixed !important; left: 0 !important; top: 100vh !important; width: 100vw !important; height: 100vh !important;
+  max-width: none !important; min-width: 0 !important; margin: 0 !important; padding: 20px max(24px, calc((100vw - 1100px) / 2)) 60px !important; box-sizing: border-box !important;
+  transform: translateY(calc(-1 * var(--vmx-y))) !important; z-index: 2147483646 !important;
+  overflow: hidden auto !important; overscroll-behavior: contain !important; background: var(--yt-spec-base-background, #0f0f0f) !important;
+}
+html.vmx-scrolled ytd-popup-container { visibility: visible !important; }
+html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 ` + RULES;
   const SHADOW_CSS = RULES + `
 :host(.vmx-anc) > :not(.vmx-anc):not(.vmx-target) { visibility: hidden !important; }
@@ -69,7 +79,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
 .row { position: absolute; left: 24px; right: 28px; bottom: 6px; height: 44px; display: flex; align-items: center;
   gap: 8px; font-size: 16px; text-shadow: 0 0 4px #000; }
 .row button { all: unset; display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px;
-  border-radius: 8px; cursor: pointer; pointer-events: auto; font-weight: 500; }
+  border-radius: 8px; cursor: pointer; pointer-events: auto; font-weight: 500; white-space: nowrap; }
 .row button:hover { background: rgba(255,255,255,.2); }
 .row svg { width: 28px; height: 28px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
 .row .body { fill: #fff; stroke: none; }
@@ -85,8 +95,9 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
 .menu i { width: 16px; height: 16px; border-radius: 4px; }
 .row .shut, .locked .open { display: none; }
 .locked .shut { display: inline; }
-@media (max-width: 1040px) { .quality { display: none; } }
-@media (max-width: 880px) { .vol input { display: none; } }
+@media (max-width: 1240px) { .quality { display: none; } }
+@media (max-width: 1140px) { .vol input { display: none; } }
+@media (max-width: 960px) { .row .far { display: none; } }
 @media (max-width: 700px) { .row .opt { display: none !important; } }
 .row .cc.on { background: #fff; color: #000; text-shadow: none; }
 .vol { height: 44px; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
@@ -231,14 +242,18 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     const jump = s => {
       if (video) video.currentTime = clamp(video.currentTime + s, 0, isFinite(video.duration) ? video.duration : Infinity);
     };
+    const back2m = button('Back 2 min', () => jump(-120));
+    const back30 = button('Back 30 s', () => jump(-30));
     const back = button('Back 10 s (J)', () => jump(-10));
     const play = button('Play / pause (K)', () => {
       if (video?.paused) video.play().catch(() => {}); else video?.pause();
     });
     icon(play, [['body play', 'M6 3v18l15-9z'], ['body pause', 'M5 3h5v18H5zM14 3h5v18h-5z']]);
     const fwd = button('Forward 10 s (L)', () => jump(10));
-    back.textContent = '\u221210';
-    fwd.textContent = '+10';
+    const fwd30 = button('Forward 30 s', () => jump(30));
+    const fwd2m = button('Forward 2 min', () => jump(120));
+    for (const [b, text] of [[back2m, '\u22122 min'], [back30, '\u221230'], [back, '\u221210'], [fwd, '+10'], [fwd30, '+30'], [fwd2m, '+2 min']]) b.textContent = text;
+    for (const b of [back2m, back30, fwd30, fwd2m]) b.classList.add('far'); // hidden in a smaller window
     const time = el('div', 'time', row);
     const cc = button('Subtitles (C)', toggleSubs);
     cc.textContent = 'CC';
@@ -350,13 +365,78 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     if (on && ui && r) drawVolume(r);
   }
 
-  // Mouse wheel anywhere on the video: one notch = 5 %.
+  // ---------- video details and comments ----------
+
+  // On a YouTube watch page the wheel scrolls the picture up, and the page's own part with the
+  // title, description and comments comes up from below. Once it fills the window it scrolls by itself.
+  let info = null, infoY = 0, infoGoal = 0, infoRaf = 0;
+  function findInfo() {
+    if (info?.isConnected) return info;
+    if (window !== window.top || target !== video || location.pathname !== '/watch') return null;
+    info = document.querySelector('ytd-watch-flexy #below');
+    if (!info) return null;
+    info.classList.add('vmx-info');
+    for (let e = parentOf(info); e && e !== document.documentElement; e = parentOf(e)) {
+      if (!ancs.includes(e)) { ancs.push(e); e.classList.add('vmx-anc'); }
+    }
+    return info;
+  }
+  function placeInfo() {
+    const root = document.documentElement;
+    root.classList.toggle('vmx-scrolled', infoY > 0);
+    root.style.setProperty('--vmx-y', infoY + 'px');
+    if (ui) for (const e of [ui.host, ui.layer]) e.style.transform = infoY ? `translateY(${-infoY}px)` : '';
+  }
+  function scrollInfo(goal) {
+    infoGoal = clamp(goal, 0, innerHeight);
+    if (infoRaf) return;
+    const step = () => {
+      const left = infoGoal - infoY;
+      infoY = Math.abs(left) < 1 ? infoGoal : infoY + left * 0.25;
+      placeInfo();
+      infoRaf = infoY === infoGoal ? 0 : requestAnimationFrame(step);
+    };
+    infoRaf = requestAnimationFrame(step);
+  }
+  function resetInfo() {
+    cancelAnimationFrame(infoRaf);
+    infoRaf = infoY = infoGoal = 0;
+    placeInfo();
+    document.documentElement.style.removeProperty('--vmx-y');
+    info?.classList.remove('vmx-info');
+    info = null;
+  }
+  const inInfo = e => infoY > 0 && !!e.composedPath?.().some(n => n === info || n.localName === 'ytd-popup-container');
+  const onInfoResize = () => { if (infoGoal > 0) { infoY = infoGoal = innerHeight; placeInfo(); } };
+  // Another video: its picture first. Another kind of page (a channel, say): there is nothing to maximize.
+  function onNavigate() {
+    if (!on || !isYouTube || window !== window.top) return;
+    if (!/^\/(watch|shorts|live|embed)\b/.test(location.pathname)) return leave();
+    resetInfo();
+  }
+  document.addEventListener('yt-navigate-finish', onNavigate);
+
+  // Returns true if the wheel was used for scrolling.
+  function wheelInfo(e, dy) {
+    if (!findInfo()) return false;
+    if (infoGoal >= innerHeight && inInfo(e)) {
+      // The page part scrolls by itself, until it is at its top and the wheel goes up.
+      if (dy > 0 || info.scrollTop > 0 || e.composedPath().some(n => n.localName === 'ytd-popup-container')) return true;
+    }
+    e.preventDefault();
+    scrollInfo(infoGoal + dy * 1.5);
+    return true;
+  }
+
+  // Mouse wheel with Shift, on the volume slider, or where there is nothing to scroll: one notch = 5 %.
   let level = 100, wheelRest = 0;
   function onWheel(e) {
     if (!ui || e.ctrlKey) return;
-    e.preventDefault();
+    const dy = (e.deltaY || (e.shiftKey ? e.deltaX : 0)) * (e.deltaMode ? 33 : 1); // Shift can turn the wheel sideways
     e.stopImmediatePropagation();
-    wheelRest -= e.deltaY * (e.deltaMode ? 33 : 1);
+    if (!e.shiftKey && !e.composedPath().includes(ui.vol) && wheelInfo(e, dy)) return;
+    e.preventDefault();
+    wheelRest -= dy;
     const steps = Math.trunc(wheelRest / 20);
     if (!steps) return;
     wheelRest -= steps * 20;
@@ -479,21 +559,85 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     }
   }
 
+  // ---------- no black flash ----------
+
+  // YouTube loads the video again when its quality changes, and the picture is black meanwhile.
+  // Moving the tab to another window can also blank it for a moment. So for a few seconds keep a
+  // copy of the newest frame over the video, shown only while the video itself has no picture.
+  let cover = null;
+  function coverGaps(v, moving) {
+    if (!isYouTube || !v?.videoWidth || v.readyState < 2 || v.mediaKeys) return; // protected video cannot be copied
+    if (cover?.v !== v) {
+      cover?.stop();
+      cover = makeCover(v);
+      if (!cover) return;
+    }
+    cover.until = performance.now() + 4000;
+    if (moving) { cover.moving = true; cover.fresh = 0; cover.movedBy = performance.now() + 700; }
+  }
+  function makeCover(v) {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+    const c = { v, canvas, until: 0, moving: false, movedBy: 0, fresh: 0, shown: null };
+    let raf = 0, vfc = 0, wasHidden = false, stopped = false;
+    const copy = () => {
+      if (v.readyState < 2 || !v.videoWidth) return;
+      if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) { canvas.width = v.videoWidth; canvas.height = v.videoHeight; }
+      ctx.drawImage(v, 0, 0);
+    };
+    const onFrame = () => {
+      if (stopped) return;
+      copy();
+      if (!document.hidden) c.fresh++;
+      vfc = v.requestVideoFrameCallback(onFrame);
+    };
+    const step = () => {
+      const now = performance.now(), empty = v.readyState < 2;
+      if (document.hidden) wasHidden = true;
+      if (empty || (wasHidden && c.moving)) { c.fresh = 0; wasHidden = false; }
+      if (c.moving && now > c.movedBy) c.moving = false;
+      if (now > c.until + (empty ? 6000 : 0)) return c.stop();
+      const show = empty || c.moving || (c.shown && c.fresh < (v.paused ? 1 : 2));
+      const css = v.classList.contains('vmx-target')
+        ? 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483646;transform:translateY(calc(-1 * var(--vmx-y, 0px)));'
+        : `position:absolute;left:${v.offsetLeft}px;top:${v.offsetTop}px;width:${v.offsetWidth}px;height:${v.offsetHeight}px;`;
+      if (c.shown !== show || c.css !== css) {
+        c.shown = show;
+        c.css = css;
+        canvas.style.cssText = css + `object-fit:contain;pointer-events:none;visibility:visible !important;opacity:${show ? 1 : 0}`;
+      }
+      if (canvas.previousSibling !== v) v.after(canvas);
+      raf = requestAnimationFrame(step);
+    };
+    c.stop = () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      v.cancelVideoFrameCallback(vfc);
+      canvas.remove();
+      if (cover === c) cover = null;
+    };
+    try { copy(); } catch { return null; }
+    canvas.id = 'vmx-cover';
+    vfc = v.requestVideoFrameCallback(onFrame);
+    queueMicrotask(step); // before the next paint, once the caller has set the times above
+    return c;
+  }
+
   // ---------- picture quality ----------
 
-  // Ask YouTube for the quality that fits the window, "Premium" (better bitrate) when there is one.
+  // Best quality. On YouTube's own pages youtube-quality.js has taken care of it already (and knows
+  // if the user has chosen another), so this is for embedded players.
   async function setQuality() {
     if (!isYouTube || !video?.videoWidth) return;
-    const { videoWidth: w, videoHeight: h } = video;
-    const scale = Math.min(innerWidth / w, innerHeight / h) * devicePixelRatio;
-    await askQuality({ lines: Math.min(w, h) * scale });
+    if (window.__vmxQuality?.alive()) return askQuality();
+    coverGaps(video);
+    await askQuality({ best: true });
     setTimeout(askQuality, 4000); // the new quality takes a moment to arrive
   }
   async function askQuality(want) {
     if (!on || !ui) return;
     try {
-      const label = await chrome.runtime.sendMessage({ type: 'vmx-quality', want });
-      if (ui) ui.quality.textContent = label || '';
+      const r = await chrome.runtime.sendMessage({ type: 'vmx-quality', want });
+      if (ui) ui.quality.textContent = r?.label || '';
     } catch { /* extension was reloaded */ }
   }
   function onVideoSize() {
@@ -501,7 +645,6 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     // The next video has another shape: keep the window about as big as it was.
     if (Math.abs(video.videoWidth / video.videoHeight / lockRatio - 1) > 0.01) fitWindow('area');
   }
-  let resizeTimer = 0;
   function onResize() {
     clearTimeout(fitTimer);
     fitTimer = setTimeout(() => {
@@ -509,8 +652,6 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
       lastW = outerWidth; lastH = outerHeight;
       if (dw > 1 || dh > 1) fitWindow(dw >= dh ? 'width' : 'height'); // the side that was dragged decides
     }, 250);
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (on && !adShowing()) setQuality(); }, 1000);
   }
 
   // ---------- window shape lock ----------
@@ -844,15 +985,24 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
       if (!e.repeat) toggleSubs();
       return;
     }
-    if (e.key === 'Escape') leave();
+    if (e.key !== 'Escape') return;
+    if (infoGoal > 0) scrollInfo(0); // first back to the picture
+    else leave();
   }
 
-  // Double-click exits. Caught first and stopped, so the site doesn't also go fullscreen.
+  // Double-click exits, or jumps 5 s near the left / right edge (on YouTube's own pages
+  // youtube-button.js does the jump). Caught first and stopped, so the site doesn't also go fullscreen.
   function onDblClick(e) {
-    if (!on) return;
+    if (!on || inInfo(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (onVolumeUi(e)) return;
+    const side = e.clientX < innerWidth / 4 ? -1 : e.clientX > innerWidth * 3 / 4 ? 1 : 0;
+    if (side && video && isFinite(video.duration) && onVideoSurface(e.composedPath()[0])) {
+      video.currentTime = clamp(video.currentTime + side * 5, 0, video.duration);
+      if (ui) flash(side < 0 ? '\u22125 s' : '+5 s');
+      return;
+    }
     leave();
   }
 
@@ -901,6 +1051,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
       syncVolume();
       video.addEventListener('resize', onVideoSize);
       window.addEventListener('resize', onResize);
+      window.addEventListener('resize', onInfoResize);
       board.quality = false;
       lastW = outerWidth; lastH = outerHeight;
       // Locked last time too: fit once the new window has settled.
@@ -909,6 +1060,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
       readSubs();
       subsTimer = setInterval(readSubs, 100);
     }
+    coverGaps(video, true);
     window.dispatchEvent(new Event('resize')); // let the site's player re-layout
   }
 
@@ -929,10 +1081,10 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     video?.removeEventListener('timeupdate', onTime);
     video?.removeEventListener('resize', onVideoSize);
     window.removeEventListener('resize', onResize);
-    clearInterval(subsTimer); clearTimeout(resizeTimer); clearTimeout(fitTimer);
-    if (isYouTube && ui) { // back to the quality setting from before
-      try { chrome.runtime.sendMessage({ type: 'vmx-quality', want: { restore: true } }).catch(() => {}); } catch { /* extension was reloaded */ }
-    }
+    window.removeEventListener('resize', onInfoResize);
+    resetInfo();
+    clearInterval(subsTimer); clearTimeout(fitTimer);
+    coverGaps(video, true);
     drag = null; overBar = overVol = false; seekPending = null;
     target = null; video = null; ancs = []; fills = []; shadowStyles = [];
     on = false;

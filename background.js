@@ -200,9 +200,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // the reply comes later
 });
 
-// Picture quality of YouTube's player. want.lines: pick the smallest quality that has at least that
-// many lines (the best one if none has). want.restore: put back what was set before.
-// Replies with the label of the current quality.
+// Picture quality of YouTube's player. want.best: pick the best quality, once per video.
+// Replies with the label of the current quality, and wait: true if it is too early to pick.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== 'vmx-quality' || !sender.tab) return;
   chrome.scripting.executeScript({
@@ -210,25 +209,22 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     world: 'MAIN',
     args: [msg.want ?? null],
     func: want => {
-      const p = document.querySelector('video.vmx-target')?.closest('.html5-video-player') || document.getElementById('movie_player');
-      if (!p?.getAvailableQualityData || !p.setPlaybackQualityRange) return null;
-      if (want?.restore) {
-        if (p.__vmxQuality) p.setPlaybackQualityRange(p.__vmxQuality, p.__vmxQuality);
-        delete p.__vmxQuality;
-        return null;
-      }
+      const p = document.querySelector('video.vmx-target')?.closest('.html5-video-player')
+        || document.getElementById(location.pathname.startsWith('/shorts/') ? 'shorts-player' : 'movie_player');
+      if (!p?.getAvailableQualityData || !p.setPlaybackQualityRange) return { label: '', wait: true };
       const label = () => p.getPlaybackQualityLabel?.() || '';
-      if (!want?.lines) return label();
+      if (!want?.best) return { label: label() };
+      const id = p.getPlayerResponse?.()?.videoDetails?.videoId;
+      if (id && p.__vmxBest === id) return { label: label() };
       const lines = q => parseInt(q.qualityLabel, 10) || 0;
       const all = p.getAvailableQualityData().filter(q => q.isPlayable !== false && lines(q));
-      if (!all.length) return label();
-      const enough = all.map(lines).filter(n => n >= want.lines * 0.9);
-      const pick = enough.length ? Math.min(...enough) : Math.max(...all.map(lines));
-      const same = all.filter(q => lines(q) === pick);
+      if (!id || !all.length || p.classList.contains('ad-showing')) return { label: label(), wait: true };
+      const most = Math.max(...all.map(lines));
+      const same = all.filter(q => lines(q) === most);
       const best = same.find(q => /premium/i.test(q.qualityLabel)) || same[0];
-      p.__vmxQuality ??= p.getPreferredQuality?.() || 'auto';
-      if (label() !== best.qualityLabel) p.setPlaybackQualityRange(best.quality, best.quality, best.formatId);
-      return label();
+      p.__vmxBest = id;
+      p.setPlaybackQualityRange(best.quality, best.quality, best.formatId);
+      return { label: label() };
     },
   }).then(([res]) => reply(res?.result ?? null), () => reply(null));
   return true; // the reply comes later
@@ -285,7 +281,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 chrome.runtime.onInstalled.addListener(async () => {
   const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
   for (const t of tabs) {
-    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js', 'youtube-skip.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js', 'youtube-skip.js', 'youtube-quality.js'] }).catch(() => {});
   }
 });
 
