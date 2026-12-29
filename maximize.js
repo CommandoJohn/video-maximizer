@@ -37,10 +37,10 @@ video.vmx-target, video.vmx-fill { object-fit: contain !important; background: #
   const CSS = `
 html.vmx-on, html.vmx-on body { overflow: hidden !important; background: #000 !important; }
 html.vmx-on.vmx-idle:not(.vmx-scrolled), html.vmx-on.vmx-idle:not(.vmx-scrolled) * { cursor: none !important; }
-html.vmx-scrolled video.vmx-target { transform: translateY(calc(-1 * var(--vmx-y))) !important; }
+html.vmx-scrolled video.vmx-target { height: calc(100vh - var(--vmx-y)) !important; }
 .vmx-info { visibility: hidden !important; }
 html.vmx-scrolled .vmx-info {
-  visibility: visible !important; position: fixed !important; left: 0 !important; top: 100vh !important; width: 100vw !important; height: 100vh !important;
+  visibility: visible !important; position: fixed !important; left: 0 !important; top: 100vh !important; width: 100vw !important; height: 60vh !important;
   max-width: none !important; min-width: 0 !important; margin: 0 !important; padding: 20px max(24px, calc((100vw - 1100px) / 2)) 60px !important; box-sizing: border-box !important;
   transform: translateY(calc(-1 * var(--vmx-y))) !important; z-index: 2147483646 !important;
   overflow: hidden auto !important; overscroll-behavior: contain !important; background: var(--yt-spec-base-background, #0f0f0f) !important;
@@ -111,7 +111,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 .big { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); padding: 10px 28px; border-radius: 12px;
   background: rgba(0,0,0,.75); font-size: 40px; font-weight: 500; white-space: nowrap; opacity: 0; transition: opacity .25s; }
 .big.small { font-size: 24px; }
-.subs { position: absolute; left: 4%; right: 4%; bottom: 5%; text-align: center; font-size: clamp(20px, 2.8vw, 56px);
+.subs { position: absolute; left: 4%; right: 4%; bottom: 5%; text-align: center; font-size: max(16px, calc(clamp(20px, 2.8vw, 56px) * var(--k, 1)));
   line-height: 1.35; transition: bottom .2s; }
 .subs.up { bottom: 150px; }
 .subs span { background: rgba(0,0,0,.75); padding: 2px 12px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
@@ -367,8 +367,10 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 
   // ---------- video details and comments ----------
 
-  // On a YouTube watch page the wheel scrolls the picture up, and the page's own part with the
-  // title, description and comments comes up from below. Once it fills the window it scrolls by itself.
+  // On a YouTube watch page the wheel brings up the page's own part with the title, description and
+  // comments from below. The picture shrinks to make room and stays at the top (40 % of the window),
+  // and from then on the wheel scrolls the page part.
+  const infoMax = () => Math.round(innerHeight * 0.6); // the same share as the height of .vmx-info
   let info = null, infoY = 0, infoGoal = 0, infoRaf = 0;
   function findInfo() {
     if (info?.isConnected) return info;
@@ -385,10 +387,12 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     const root = document.documentElement;
     root.classList.toggle('vmx-scrolled', infoY > 0);
     root.style.setProperty('--vmx-y', infoY + 'px');
-    if (ui) for (const e of [ui.host, ui.layer]) e.style.transform = infoY ? `translateY(${-infoY}px)` : '';
+    if (!ui) return;
+    ui.host.style.bottom = ui.layer.style.bottom = infoY + 'px'; // the timeline and subtitles stay on the picture
+    ui.layer.style.setProperty('--k', 1 - infoY / innerHeight);
   }
   function scrollInfo(goal) {
-    infoGoal = clamp(goal, 0, innerHeight);
+    infoGoal = clamp(goal, 0, infoMax());
     if (infoRaf) return;
     const step = () => {
       const left = infoGoal - infoY;
@@ -407,7 +411,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     info = null;
   }
   const inInfo = e => infoY > 0 && !!e.composedPath?.().some(n => n === info || n.localName === 'ytd-popup-container');
-  const onInfoResize = () => { if (infoGoal > 0) { infoY = infoGoal = innerHeight; placeInfo(); } };
+  const onInfoResize = () => { if (infoGoal > 0) { infoY = infoGoal = infoMax(); placeInfo(); } };
   // Another video: its picture first. Another kind of page (a channel, say): there is nothing to maximize.
   function onNavigate() {
     if (!on || !isYouTube || window !== window.top) return;
@@ -419,9 +423,11 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
   // Returns true if the wheel was used for scrolling.
   function wheelInfo(e, dy) {
     if (!findInfo()) return false;
-    if (infoGoal >= innerHeight && inInfo(e)) {
+    if (e.composedPath().some(n => n.localName === 'ytd-popup-container')) return true;
+    if (infoGoal >= infoMax() && (dy > 0 || info.scrollTop > 0)) {
       // The page part scrolls by itself, until it is at its top and the wheel goes up.
-      if (dy > 0 || info.scrollTop > 0 || e.composedPath().some(n => n.localName === 'ytd-popup-container')) return true;
+      if (!inInfo(e)) { e.preventDefault(); info.scrollTop += dy; } // the mouse is on the picture
+      return true;
     }
     e.preventDefault();
     scrollInfo(infoGoal + dy * 1.5);
@@ -598,7 +604,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       if (now > c.until + (empty ? 6000 : 0)) return c.stop();
       const show = empty || c.moving || (c.shown && c.fresh < (v.paused ? 1 : 2));
       const css = v.classList.contains('vmx-target')
-        ? 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483646;transform:translateY(calc(-1 * var(--vmx-y, 0px)));'
+        ? 'position:fixed;inset:0;width:100vw;height:calc(100vh - var(--vmx-y, 0px));z-index:2147483646;'
         : `position:absolute;left:${v.offsetLeft}px;top:${v.offsetTop}px;width:${v.offsetWidth}px;height:${v.offsetHeight}px;`;
       if (c.shown !== show || c.css !== css) {
         c.shown = show;
@@ -771,7 +777,8 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     ui.thumb.style.display = levels.length ? 'block' : 'none';
     if (!levels.length) return;
     const best = levels[levels.length - 1];
-    const k = Math.min(THUMB_W / best.w, THUMB_H / best.h, (innerWidth - 60) / best.w);
+    const k = Math.min(THUMB_W / best.w, THUMB_H / best.h, (innerWidth - 60) / best.w,
+      Math.max(60, innerHeight - infoY - 180) / best.h); // must fit above the timeline, also in the small picture
     const W = Math.round(best.w * k), H = Math.round(best.h * k);
     const layers = [best];
     if (levels.length > 2) layers.push(levels[1]);
@@ -1003,6 +1010,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       if (ui) flash(side < 0 ? '\u22125 s' : '+5 s');
       return;
     }
+    if (infoGoal > 0) return scrollInfo(0); // the small picture: first back to full size
     leave();
   }
 

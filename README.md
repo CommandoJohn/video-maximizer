@@ -28,7 +28,7 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 - YouTube: move the mouse and a timeline shows at the bottom with a playhead, time, and YouTube's "most replayed" heat map (when YouTube has one); it fades after 2.5 s
 - YouTube: a preview thumbnail shows above the timeline when the mouse is on it, and while scrubbing
 - YouTube: volume slider with percent and a mute button, at the bottom right under the timeline
-- YouTube: **mouse wheel** down scrolls the picture up and brings in the title, description and comments; wheel up or Esc returns to the picture
+- YouTube: **mouse wheel** down brings in the title, description and comments; the picture shrinks and stays at the top. Wheel up, Esc or a double-click on the picture brings it back to full size
 - YouTube: **Shift + mouse wheel**, or the wheel on the volume slider, changes the volume (5 % per notch), with the percent shown big
 - YouTube: play / pause and 10 s, 30 s and 2 min back / forward buttons under the timeline (30 s and 2 min only when the window is wide enough)
 - YouTube: chapter borders on the timeline, and the chapter's name under the preview thumbnail
