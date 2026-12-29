@@ -118,6 +118,94 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type === 'vmx-toggle' && sender.tab) toggle(sender.tab);
 });
 
+// The timeline wants the video's preview thumbnails and chapters: read them from YouTube's player,
+// which only scripts in the page's own world can reach.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-storyboard' || !sender.tab) return;
+  chrome.scripting.executeScript({
+    target: { tabId: sender.tab.id, frameIds: [sender.frameId] },
+    world: 'MAIN',
+    func: () => {
+      const player = document.getElementById('movie_player');
+      const r = player?.getPlayerResponse?.() || window.ytInitialPlayerResponse;
+      const id = r?.videoDetails?.videoId;
+      // null = not known yet: this data can arrive later than the rest
+      let chapters = null;
+      const next = player?.getWatchNextResponse?.();
+      if (id && next?.currentVideoEndpoint?.watchEndpoint?.videoId === id) {
+        const maps = next.playerOverlays?.playerOverlayRenderer?.decoratedPlayerBarRenderer
+          ?.decoratedPlayerBarRenderer?.playerBar?.multiMarkersPlayerBarRenderer?.markersMap || [];
+        const list = maps.find(m => m.value?.chapters?.length)?.value.chapters || [];
+        chapters = list.map(c => c.chapterRenderer).filter(Boolean).map(c => ({
+          t: c.timeRangeStartMillis / 1000,
+          title: c.title?.simpleText || c.title?.runs?.map(x => x.text).join('') || '',
+        }));
+      }
+      return { id, chapters, spec: r?.storyboards?.playerStoryboardSpecRenderer?.spec };
+    },
+  }).then(([res]) => reply(res?.result ?? null), () => reply(null));
+  return true; // the reply comes later
+});
+
+// The "most replayed" graph. YouTube no longer keeps this data where scripts can read it, so ask its
+// own API for the video again, from the page itself.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-heat' || !sender.tab) return;
+  chrome.scripting.executeScript({
+    target: { tabId: sender.tab.id, frameIds: [sender.frameId] },
+    world: 'MAIN',
+    args: [msg.id],
+    func: async id => {
+      const res = await fetch('/youtubei/v1/next?prettyPrint=false', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ context: window.ytcfg.get('INNERTUBE_CONTEXT'), videoId: id }),
+      });
+      const muts = (await res.json()).frameworkUpdates?.entityBatchUpdate?.mutations || [];
+      const list = muts.map(m => m.payload?.macroMarkersListEntity)
+        .find(e => e?.externalVideoId === id && e.markersList?.markerType === 'MARKER_TYPE_HEATMAP');
+      return (list?.markersList.markers || []).map(m => ({
+        t: m.startMillis / 1000, len: m.durationMillis / 1000, v: m.intensityScoreNormalized || 0 }));
+    },
+  }).then(([res]) => reply(res?.result ?? []), () => reply([]));
+  return true; // the reply comes later
+});
+
+// Sponsor parts of a video from SponsorBlock (sponsor.ajay.app). Only the first 4 characters of
+// the video id's hash are sent: the answer covers many videos, and ours is picked out here, so the
+// service is not told which video is being watched.
+async function getSponsors(id) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+  const prefix = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 4);
+  const res = await fetch(`https://sponsor.ajay.app/api/skipSegments/${prefix}?category=sponsor&actionType=skip`,
+    { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (!res.ok) return [];
+  const video = (await res.json()).find(v => v.videoID === id);
+  return (video?.segments || []).map(s => ({ start: s.segment[0], end: s.segment[1], duration: s.videoDuration }));
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-sponsors' || !sender.tab) return;
+  getSponsors(msg.id).then(reply, () => reply([]));
+  return true; // the reply comes later
+});
+
+// The volume slider: read (and first set, if asked) the volume of YouTube's player.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-volume' || !sender.tab) return;
+  chrome.scripting.executeScript({
+    target: { tabId: sender.tab.id, frameIds: [sender.frameId] },
+    world: 'MAIN',
+    args: [msg.want ?? null],
+    func: want => {
+      const p = document.querySelector('video.vmx-target')?.closest('.html5-video-player');
+      if (!p?.setVolume || !p.getVolume) return null;
+      if (want?.volume != null) p.setVolume(want.volume);
+      if (want) want.muted ? p.mute() : p.unMute();
+      return { volume: p.getVolume(), muted: p.isMuted() };
+    },
+  }).then(([res]) => reply(res?.result ?? null), () => reply(null));
+  return true; // the reply comes later
+});
+
 // On install / reload, add the button to YouTube tabs that are already open
 // (the browser only injects content scripts into pages loaded after this).
 chrome.runtime.onInstalled.addListener(async () => {

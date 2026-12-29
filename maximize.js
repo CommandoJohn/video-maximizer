@@ -45,7 +45,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   // Styles inside the overlay's shadow root (kept apart from the site's CSS).
   const UI_CSS = `
 .shade { position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.8)); }
-.bar { position: absolute; left: 28px; right: 28px; bottom: 44px; height: 64px; cursor: pointer; }
+.bar { position: absolute; left: 28px; right: 28px; bottom: 60px; height: 64px; cursor: pointer; }
 .heat { position: absolute; left: 0; right: 0; bottom: 8px; height: 52px; width: 100%; }
 .heat path { fill: rgba(255,255,255,.35); }
 .track { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; border-radius: 3px;
@@ -58,15 +58,48 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   border-radius: 50%; background: #f03; box-shadow: 0 0 4px rgba(0,0,0,.6); }
 .bar:hover .head, .bar.drag .head { width: 22px; height: 22px; margin-left: -11px; margin-bottom: -9px; }
 .tip { position: absolute; bottom: 72px; transform: translateX(-50%); padding: 6px 10px; border-radius: 6px;
-  background: rgba(0,0,0,.85); font-size: 18px; white-space: nowrap; display: none; }
-.time { position: absolute; left: 28px; bottom: 12px; font-size: 20px; text-shadow: 0 0 4px #000; }
+  background: rgba(0,0,0,.85); font-size: 18px; white-space: nowrap; display: none;
+  text-align: center; pointer-events: none; }
+.thumb { display: none; margin: 0 0 6px; border-radius: 4px; background: #000 no-repeat; }
+.chap { font-size: 20px; max-width: 400px; overflow: hidden; text-overflow: ellipsis; }
+.chap:empty { display: none; }
+.marks { position: absolute; inset: 0; }
+.marks div { position: absolute; top: 0; bottom: 0; }
+.marks .tick { width: 4px; margin-left: -2px; background: #000; }
+.marks .ad { background: #00d400; }
+.row { position: absolute; left: 24px; right: 28px; bottom: 6px; height: 44px; display: flex; align-items: center;
+  gap: 8px; font-size: 20px; text-shadow: 0 0 4px #000; }
+.row button { all: unset; display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px;
+  border-radius: 8px; cursor: pointer; pointer-events: auto; font-weight: 700; }
+.row button:hover { background: rgba(255,255,255,.2); }
+.row svg { width: 32px; height: 32px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+.row .body { fill: #fff; stroke: none; }
+.playing .play, .row :not(.playing) > svg > .pause { display: none; }
+.time { margin: 0 auto 0 8px; white-space: nowrap; }
+.row .cc { border: 2px solid #fff; height: 28px; min-width: 40px; border-radius: 6px; margin-right: 8px; }
+.row .cc.on { background: #fff; color: #000; text-shadow: none; }
+.vol { height: 44px; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+.vol .cross, .vol.muted .wave { display: none; }
+.vol.muted .cross { display: inline; }
+.vol input { width: clamp(50px, 14vw, 160px); height: 24px; margin: 0; accent-color: #fff; cursor: pointer; }
+.vol .pct { min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+`;
+  // Always-visible layer: subtitles, and big short messages (volume, skipped sponsor).
+  const LAYER_CSS = `
+.big { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); padding: 10px 28px; border-radius: 12px;
+  background: rgba(0,0,0,.75); font-size: 56px; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity .25s; }
+.big.small { font-size: 32px; }
+.subs { position: absolute; left: 4%; right: 4%; bottom: 5%; text-align: center; font-size: clamp(24px, 3.6vw, 72px);
+  line-height: 1.35; transition: bottom .2s; }
+.subs.up { bottom: 150px; }
+.subs span { background: rgba(0,0,0,.75); padding: 2px 12px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 `;
 
   const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
 
   let on = false, target = null, video = null, styleEl = null, idleTimer = null;
   let ancs = [], fills = [], shadowStyles = [];
-  let ui = null, rafId = 0, shown = false, overBar = false, drag = null, suppressClick = false;
+  let ui = null, rafId = 0, shown = false, overBar = false, overVol = false, drag = null, suppressClick = false;
 
   const area = el => { const r = el.getBoundingClientRect(); return r.width * r.height; };
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -137,7 +170,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   function buildUI() {
     const host = document.createElement('div');
     // Lives directly under <html>, outside everything that gets hidden.
-    host.style.cssText = 'all: initial; position: fixed !important; left: 0; right: 0; bottom: 0; height: 150px;'
+    host.style.cssText = 'all: initial; position: fixed !important; left: 0; right: 0; bottom: 0; height: 170px;'
       + 'z-index: 2147483647 !important; visibility: visible !important; opacity: 0; transition: opacity .25s;'
       + 'pointer-events: none; color: #fff; font: 500 16px/1.2 system-ui, sans-serif;';
     const root = host.attachShadow({ mode: 'open' });
@@ -156,51 +189,308 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     const track = el('div', 'track', bar);
     const buf = el('div', 'buf', track);
     const played = el('div', 'played', track);
+    const marks = el('div', 'marks', track);
     const head = el('div', 'head', bar);
     const tip = el('div', 'tip', bar);
-    const time = el('div', 'time', root);
-    return { host, bar, heat, buf, played, head, tip, time, heatKey: '', hoverX: null };
-  }
+    const thumb = el('div', 'thumb', tip);
+    const chap = el('div', 'chap', tip);
+    const tipTime = el('div', '', tip);
 
-  // Copies YouTube's "most replayed" graph out of its (hidden) progress bar.
-  function readHeat() {
-    const parts = [];
-    const chapters = [...document.querySelectorAll('.ytp-heat-map-chapter')];
-    if (chapters.length) {
-      const widths = chapters.map(c => parseFloat(c.style.width) || c.offsetWidth || 0);
-      const total = widths.reduce((a, b) => a + b, 0);
-      let x = 0;
-      chapters.forEach((c, i) => {
-        const p = c.querySelector('path');
-        if (p?.getAttribute('d') && total) parts.push({ x: x / total, w: widths[i] / total, path: p });
-        x += widths[i];
-      });
-    } else {
-      const p = document.querySelector('.ytp-heat-map-path, [class*="heat-map"] path');
-      if (p?.getAttribute('d')) parts.push({ x: 0, w: 1, path: p });
+    const row = el('div', 'row', root);
+    // Buttons never take the keyboard focus, so YouTube's keys (space, arrows, M) keep working.
+    function button(title, fn, parent = row) {
+      const b = el('button', '', parent);
+      b.title = title;
+      b.tabIndex = -1;
+      b.addEventListener('mousedown', e => e.preventDefault());
+      b.addEventListener('click', fn);
+      return b;
     }
-    return parts;
+    function icon(parent, paths) {
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      for (const [cls, d] of paths) {
+        const p = document.createElementNS(SVG, 'path');
+        p.setAttribute('class', cls);
+        p.setAttribute('d', d);
+        svg.append(p);
+      }
+      parent.append(svg);
+    }
+    const jump = s => {
+      if (video) video.currentTime = clamp(video.currentTime + s, 0, isFinite(video.duration) ? video.duration : Infinity);
+    };
+    const back = button('Back 10 s (J)', () => jump(-10));
+    const play = button('Play / pause (K)', () => {
+      if (video?.paused) video.play().catch(() => {}); else video?.pause();
+    });
+    icon(play, [['body play', 'M6 3v18l15-9z'], ['body pause', 'M5 3h5v18H5zM14 3h5v18h-5z']]);
+    const fwd = button('Forward 10 s (L)', () => jump(10));
+    back.textContent = '\u221210';
+    fwd.textContent = '+10';
+    const time = el('div', 'time', row);
+    const cc = button('Subtitles (C)', () => { ccButton()?.click(); readSubs(); });
+    cc.textContent = 'CC';
+    cc.classList.add('cc');
+
+    const layer = document.createElement('div');
+    layer.style.cssText = 'all: initial; position: fixed !important; inset: 0; z-index: 2147483647 !important;'
+      + 'visibility: visible !important; pointer-events: none; color: #fff; font: 500 16px/1.2 system-ui, sans-serif;';
+    const lroot = layer.attachShadow({ mode: 'open' });
+    el('style', '', lroot).textContent = LAYER_CSS;
+    const subs = el('div', 'subs', lroot);
+    const big = el('div', 'big', lroot);
+
+    const vol = el('div', 'vol', row);
+    const mute = button('Mute / unmute (M)', () => syncVolume({ muted: !vol.classList.contains('muted') }), vol);
+    icon(mute, [['body', 'M3 9v6h4l5 5V4L7 9z'], ['wave', 'M15.5 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12'], ['cross', 'M16 9l6 6M22 9l-6 6']]);
+    const volume = el('input', '', vol);
+    Object.assign(volume, { type: 'range', min: 0, max: 100, step: 1, tabIndex: -1 });
+    volume.setAttribute('aria-label', 'Volume');
+    const pct = el('div', 'pct', vol);
+    volume.addEventListener('input', () => {
+      pct.textContent = volume.value + ' %';
+      syncVolume({ volume: +volume.value, muted: false });
+    });
+    volume.addEventListener('change', () => volume.blur());
+    return { host, layer, subs, subsKey: '', big, bigTimer: 0, row, play, cc, marks, marksKey: '', chap, vol, volume, pct, volKey: '', bar, heat, buf, played, head, tip, thumb, tipTime, time, hoverX: null };
   }
 
-  function refreshHeat() {
-    if (!ui) return;
-    const parts = readHeat();
-    const key = location.href + '|' + parts.map(p => p.path.getAttribute('d')).join('|');
-    if (key === ui.heatKey) return;
-    ui.heatKey = key;
+  // YouTube's "most replayed" graph, drawn from its data: { t, len, v } with times in seconds, v 0-1.
+  function drawHeat(list, d) {
     ui.heat.replaceChildren();
-    const SVG = 'http://www.w3.org/2000/svg';
-    for (const { x, w, path } of parts) {
-      const vb = path.ownerSVGElement?.viewBox?.baseVal;
-      const vw = vb?.width || 1000, vh = vb?.height || 100;
-      const g = document.createElementNS(SVG, 'g');
-      g.setAttribute('transform', `translate(${x * 1000} 0) scale(${(w * 1000) / vw} ${100 / vh})`);
-      const p = document.createElementNS(SVG, 'path');
-      p.setAttribute('d', path.getAttribute('d'));
-      g.append(p);
-      ui.heat.append(g);
+    if (list.length < 2) return;
+    const pts = list.map(m => [(m.t + m.len / 2) / d * 1000, 100 - (4 + m.v * 96)]);
+    let path = `M0 100 L0 ${pts[0][1]} L${pts[0].join(" ")}`;
+    // Smooth curve: each point bends the line, halfway points are on it.
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
+      path += ` Q${ax} ${ay} ${(ax + bx) / 2} ${(ay + by) / 2}`;
     }
-    ui.heat.style.display = parts.length ? '' : 'none';
+    path += ` L1000 ${pts[pts.length - 1][1]} L1000 100 Z`;
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", path);
+    ui.heat.append(p);
+  }
+
+  // ---------- volume ----------
+
+  // Uses YouTube's own volume (through the background script), not video.volume: YouTube scales
+  // that per video to even out loudness, so its number is not the one YouTube shows.
+  async function askVolume(want) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'vmx-volume', want }); } catch { /* extension was reloaded */ }
+    if (r || !video) return r;
+    if (want?.volume != null) video.volume = want.volume / 100;
+    if (want) video.muted = want.muted;
+    return { volume: Math.round(video.volume * 100), muted: video.muted };
+  }
+
+  // One request at a time; while one is running only the latest wish is kept.
+  let volBusy = false, volAgain = false, volWant = null;
+  async function syncVolume(want) {
+    if (want) volWant = want;
+    if (volBusy) { volAgain = true; return; }
+    volBusy = true;
+    let r;
+    do {
+      const w = volWant;
+      volWant = null; volAgain = false;
+      r = await askVolume(w);
+    } while (volAgain);
+    volBusy = false;
+    if (on && ui && r) drawVolume(r);
+  }
+
+  // Mouse wheel anywhere on the video: one notch = 5 %.
+  let level = 100, wheelRest = 0;
+  function onWheel(e) {
+    if (!ui || e.ctrlKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    wheelRest -= e.deltaY * (e.deltaMode ? 33 : 1);
+    const steps = Math.trunc(wheelRest / 20);
+    if (!steps) return;
+    wheelRest -= steps * 20;
+    const muted = ui.vol.classList.contains('muted');
+    if (muted && steps < 0) return flash('0 %');
+    level = clamp(level + clamp(steps, -5, 5), 0, 100);
+    ui.volume.value = level;
+    ui.pct.textContent = level + ' %';
+    flash(level + ' %');
+    syncVolume({ volume: level, muted: false });
+  }
+
+  // A big message in the middle of the picture for a moment.
+  function flash(text, small = false, ms = 900) {
+    ui.big.textContent = text;
+    ui.big.classList.toggle('small', small);
+    ui.big.style.opacity = '1';
+    clearTimeout(ui.bigTimer);
+    ui.bigTimer = setTimeout(() => { ui.big.style.opacity = '0'; }, ms);
+  }
+
+  function drawVolume({ volume, muted }) {
+    level = Math.round(volume);
+    const v = muted ? 0 : Math.round(volume), key = v + '|' + muted;
+    if (key === ui.volKey) return;
+    const first = !ui.volKey;
+    ui.volKey = key;
+    ui.volume.value = v;
+    ui.pct.textContent = v + ' %';
+    ui.vol.classList.toggle('muted', muted || !v);
+    if (!first) { show(); scheduleIdle(); } // changed with the keyboard: let it be seen
+  }
+
+  const onVolume = () => syncVolume();
+
+  // ---------- subtitles ----------
+
+  // YouTube keeps writing its subtitles into its (hidden) player: copy the text into our own
+  // layer, in a size that suits the big picture.
+  const ccButton = () => (isYouTube ? document.querySelector('.ytp-subtitles-button') : null);
+  let subsTimer = 0;
+  function readSubs() {
+    if (!ui) return;
+    const b = ccButton();
+    ui.cc.style.display = b && b.style.display !== 'none' ? '' : 'none';
+    ui.cc.classList.toggle('on', b?.getAttribute('aria-pressed') === 'true');
+    ui.subs.classList.toggle('up', shown);
+    const lines = isYouTube ? [...document.querySelectorAll('.ytp-caption-window-container .caption-visual-line')]
+      .filter(l => !l.closest('.caption-window')?.querySelector('svg')) // the "Click for settings" notice
+      .map(l => l.textContent.trim()).filter(Boolean) : [];
+    const key = lines.join('\n');
+    if (key === ui.subsKey) return;
+    ui.subsKey = key;
+    ui.subs.replaceChildren(...lines.map(text => {
+      const line = document.createElement('div');
+      el('span', '', line).textContent = text;
+      return line;
+    }));
+  }
+
+  // ---------- sponsor skipping (SponsorBlock) ----------
+
+  let lastT = null;
+  const adShowing = () => isYouTube && !!document.querySelector('.html5-video-player.ad-showing');
+
+  // The marks were made for one version of the video: ignore them if its length has changed.
+  const sponsors = () => board.segments.filter(s => !s.duration || Math.abs(s.duration - video.duration) < 2);
+
+  function onTime() {
+    if (!video || !isYouTube) return;
+    loadBoard();
+    if (drag || video.seeking || adShowing()) return;
+    const t = video.currentTime, prev = lastT;
+    lastT = t;
+    for (const s of sponsors()) {
+      // Only when playback runs into the start (or the marks have just arrived). Whoever seeks
+      // into the middle, or goes back after a skip, wants to see it.
+      const entered = prev == null || (prev <= s.start && t - prev < 3);
+      if (s.done || !entered || t < s.start || t > s.end - 1) continue;
+      s.done = true;
+      lastT = s.end;
+      video.currentTime = Math.min(s.end, video.duration);
+      flash(`Sponsor skipped (${fmt(s.end - t)})`, true, 2500);
+      break;
+    }
+  }
+
+  // Chapter borders and sponsor parts on the timeline.
+  function drawMarks(d) {
+    const ad = adShowing();
+    const key = [board.href, board.chapters.length, board.segments.length, board.heat.length, d, ad].join('|');
+    if (key === ui.marksKey) return;
+    ui.marksKey = key;
+    ui.marks.replaceChildren();
+    drawHeat(ad ? [] : board.heat, d);
+    if (ad) return;
+    for (const s of sponsors()) {
+      const m = el('div', 'ad', ui.marks);
+      m.style.left = s.start / d * 100 + '%';
+      m.style.width = (Math.min(s.end, d) - s.start) / d * 100 + '%';
+    }
+    for (const c of board.chapters) if (c.t > 0 && c.t < d) el('div', 'tick', ui.marks).style.left = c.t / d * 100 + '%';
+  }
+
+  // ---------- preview thumbnails (YouTube's own storyboard sheets) ----------
+
+  const THUMB_W = 400, THUMB_H = 225;
+  const newBoard = href => ({ href, levels: [], chapters: [], segments: [], heat: [], ready: false, asked: false, tries: 0, at: -Infinity });
+  let board = newBoard('');
+
+  // Spec: "url|level|level|...", each level "width#height#count#columns#rows#interval ms#name#sigh".
+  function parseBoard(spec) {
+    const [base, ...levels] = spec.split('|');
+    return levels.map((l, i) => {
+      const [w, h, count, cols, rows, ms, name, sigh] = l.split('#');
+      return { w: +w, h: +h, count: +count, cols: +cols, rows: +rows, ms: +ms,
+        url: n => base.replace('$L', i).replace('$N', name.replace('$M', n)) + '&sigh=' + sigh };
+    }).filter(l => l.w > 0 && l.h > 0 && l.count > 0 && l.cols > 0 && l.rows > 0);
+  }
+
+  // Get the storyboard, chapters and sponsor parts of the current video. The page's player object is out of reach from here,
+  // so the background script reads it. Right after a video change the player may still have the
+  // old video's data: then try again a bit later.
+  function loadBoard() {
+    if (!isYouTube) return;
+    const href = location.href, now = performance.now();
+    if (board.href !== href) { board = newBoard(href); lastT = null; }
+    if (board.ready || board.tries >= 8 || now - board.at < 1000) return;
+    board.tries++;
+    board.at = now;
+    const mine = board;
+    const id = href.match(/(?:[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})/)?.[1];
+    try {
+      chrome.runtime.sendMessage({ type: 'vmx-storyboard' }).then(r => {
+        if (!r?.id || (id && r.id !== id)) return;
+        if (r.spec) mine.levels = parseBoard(r.spec);
+        if (r.chapters) mine.chapters = r.chapters;
+        mine.ready = !!(r.spec && r.chapters);
+        if (mine.asked) return;
+        mine.asked = true;
+        chrome.runtime.sendMessage({ type: 'vmx-heat', id: r.id }).then(list => { mine.heat = list || []; }).catch(() => {});
+        chrome.runtime.sendMessage({ type: 'vmx-sponsors', id: r.id }).then(list => {
+          mine.segments = list || [];
+          if (mine === board) lastT = null;
+        }).catch(() => {});
+      }).catch(() => {});
+    } catch { /* extension was reloaded: no thumbnails until the page is reloaded */ }
+  }
+
+  // Show the picture for time t: the sharpest sheet, with a small quickly loading one under it.
+  function drawThumb(t, d) {
+    const levels = adShowing() ? /* t is the ad's time then */ [] : board.levels;
+    ui.thumb.style.display = levels.length ? 'block' : 'none';
+    if (!levels.length) return;
+    const best = levels[levels.length - 1];
+    const k = Math.min(THUMB_W / best.w, THUMB_H / best.h, (innerWidth - 60) / best.w);
+    const W = Math.round(best.w * k), H = Math.round(best.h * k);
+    const layers = [best];
+    if (levels.length > 2) layers.push(levels[1]);
+    const css = layers.map(l => {
+      const i = clamp(Math.floor(l.ms ? t * 1000 / l.ms : t / d * l.count), 0, l.count - 1);
+      const per = l.cols * l.rows, n = i % per;
+      const across = Math.min(l.cols, l.count - (i - n)); // a last sheet with less than one row is narrower
+      return { img: `url("${l.url(Math.floor(i / per))}")`, size: `${across * W}px auto`,
+        pos: `${-(n % l.cols) * W}px ${-Math.floor(n / l.cols) * (l.h * W / l.w)}px` };
+    });
+    const key = W + css.map(c => c.img + c.pos).join();
+    if (key === ui.thumbKey) return;
+    ui.thumbKey = key;
+    Object.assign(ui.thumb.style, { width: W + 'px', height: H + 'px',
+      backgroundImage: css.map(c => c.img).join(), backgroundSize: css.map(c => c.size).join(),
+      backgroundPosition: css.map(c => c.pos).join() });
+  }
+
+  function showTip(f, t, d) {
+    ui.tip.style.display = 'block';
+    ui.tipTime.textContent = fmt(t);
+    drawThumb(t, d);
+    ui.chap.textContent = adShowing() ? '' : board.chapters.findLast(c => c.t <= t)?.title || '';
+    // Keep the whole tip inside the window (the bar has a 28 px margin on both sides).
+    const w = ui.bar.clientWidth, half = ui.tip.offsetWidth / 2 - 20;
+    ui.tip.style.left = clamp(f * w, Math.min(half, w / 2), Math.max(w - half, w / 2)) + 'px';
   }
 
   function barFraction(clientX) {
@@ -214,6 +504,8 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     const d = video.duration || 0;
     const seekable = isFinite(d) && d > 0; // live streams have no fixed length
     ui.bar.style.display = seekable ? '' : 'none';
+    if (seekable) { loadBoard(); drawMarks(d); }
+    ui.play.classList.toggle('playing', !(drag ? !drag.wasPlaying : video.paused));
     const scrubbing = drag && (drag.moved || drag.mode === 'bar');
     const t = scrubbing ? drag.t : video.currentTime;
     const f = seekable ? clamp(t / d, 0, 1) : 0;
@@ -227,14 +519,10 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     ui.time.textContent = seekable ? `${fmt(t)} / ${fmt(d)}` : 'LIVE';
 
     if (scrubbing) {
-      ui.tip.style.display = 'block';
-      ui.tip.style.left = f * 100 + '%';
-      ui.tip.textContent = fmt(t);
+      showTip(f, t, d);
     } else if (overBar && !drag && ui.hoverX != null && seekable) {
       const hf = barFraction(ui.hoverX);
-      ui.tip.style.display = 'block';
-      ui.tip.style.left = hf * 100 + '%';
-      ui.tip.textContent = fmt(hf * d);
+      showTip(hf, hf * d, d);
     } else {
       ui.tip.style.display = 'none';
     }
@@ -243,7 +531,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
 
   function show() {
     if (!ui) return;
-    if (!shown) { shown = true; ui.host.style.opacity = '1'; refreshHeat(); }
+    if (!shown) { shown = true; ui.host.style.opacity = '1'; }
     if (!rafId) rafId = requestAnimationFrame(render);
   }
 
@@ -259,7 +547,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       // Keep the controls up while the mouse is on the timeline or while scrubbing.
-      if (overBar || drag) return scheduleIdle();
+      if (overBar || overVol || drag) return scheduleIdle();
       document.documentElement.classList.add('vmx-idle');
       hide();
     }, 2500);
@@ -294,10 +582,13 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     return area(n) >= area(video) * 0.6;
   }
 
+  const onVolumeUi = e => !!ui && !!e.composedPath?.().some(n => n === ui.vol || (n.localName === 'button' && ui.row.contains(n)));
+
   function onMouseMove(e) {
     document.documentElement.classList.remove('vmx-idle');
     if (ui) {
-      overBar = e.target === ui.host;
+      overVol = onVolumeUi(e);
+      overBar = e.target === ui.host && !overVol;
       ui.hoverX = e.clientX;
       show();
     }
@@ -328,7 +619,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   }
 
   function onMouseDown(e) {
-    if (e.button !== 0 || !video || !isFinite(video.duration)) return;
+    if (e.button !== 0 || !video || !isFinite(video.duration) || onVolumeUi(e)) return;
     const onBar = ui && e.target === ui.host;
     const hit = e.composedPath ? e.composedPath()[0] : e.target;
     if (!onBar && !onVideoSurface(hit)) return;
@@ -383,13 +674,14 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     if (!on) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (onVolumeUi(e)) return;
     set(false);
     chrome.runtime.sendMessage({ type: 'vmx-exit' });
   }
 
   const listeners = [
     ['mousemove', onMouseMove], ['mousedown', onMouseDown], ['mouseup', onMouseUp],
-    ['click', onClick], ['keydown', onKey], ['dblclick', onDblClick],
+    ['click', onClick], ['keydown', onKey], ['dblclick', onDblClick], ['wheel', onWheel],
   ];
 
   // ---------- on / off ----------
@@ -420,12 +712,20 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     root.classList.add('vmx-on');
     if (video && tgt === video) { // bare video: add our timeline
       ui = ui || buildUI();
-      root.appendChild(ui.host);
+      root.append(ui.layer, ui.host);
     }
     video?.addEventListener('seeked', pumpSeek);
-    for (const [ev, fn] of listeners) window.addEventListener(ev, fn, true);
+    for (const [ev, fn] of listeners) window.addEventListener(ev, fn, { capture: true, passive: false });
     onMouseMove({ target: null, clientX: null });
     on = true;
+    if (ui && tgt === video) { 
+      video.addEventListener('volumechange', onVolume);
+      video.addEventListener('timeupdate', onTime);
+      syncVolume();
+      lastT = null;
+      readSubs();
+      subsTimer = setInterval(readSubs, 100);
+    }
     window.dispatchEvent(new Event('resize')); // let the site's player re-layout
   }
 
@@ -440,9 +740,12 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     for (const [ev, fn] of listeners) window.removeEventListener(ev, fn, true);
     clearTimeout(idleTimer);
     cancelAnimationFrame(rafId); rafId = 0;
-    if (ui) { hide(); ui.host.remove(); ui.heatKey = ''; }
+    if (ui) { hide(); ui.host.remove(); ui.layer.remove(); ui.big.style.opacity = '0'; ui.volKey = ''; }
     video?.removeEventListener('seeked', pumpSeek);
-    drag = null; overBar = false; seekPending = null;
+    video?.removeEventListener('volumechange', onVolume);
+    video?.removeEventListener('timeupdate', onTime);
+    clearInterval(subsTimer);
+    drag = null; overBar = overVol = false; seekPending = null;
     target = null; video = null; ancs = []; fills = []; shadowStyles = [];
     on = false;
     window.dispatchEvent(new Event('resize'));
