@@ -173,19 +173,82 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // Sponsor parts of a video from SponsorBlock (sponsor.ajay.app). Only the first 4 characters of
 // the video id's hash are sent: the answer covers many videos, and ours is picked out here, so the
 // service is not told which video is being watched.
+const SKIP_CATEGORIES = ['sponsor', 'selfpromo', 'interaction', 'intro'];
 async function getSponsors(id) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
   const prefix = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 4);
-  const res = await fetch(`https://sponsor.ajay.app/api/skipSegments/${prefix}?category=sponsor&actionType=skip`,
+  const res = await fetch(`https://sponsor.ajay.app/api/skipSegments/${prefix}?${SKIP_CATEGORIES.map(c => 'category=' + c).join('&')}&actionType=skip`,
     { credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (!res.ok) return [];
   const video = (await res.json()).find(v => v.videoID === id);
-  return (video?.segments || []).map(s => ({ start: s.segment[0], end: s.segment[1], duration: s.videoDuration }));
+  return (video?.segments || []).map(s => ({ category: s.category, start: s.segment[0], end: s.segment[1], duration: s.videoDuration }));
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== 'vmx-sponsors' || !sender.tab) return;
   getSponsors(msg.id).then(reply, () => reply([]));
   return true; // the reply comes later
+});
+
+// Picture quality of YouTube's player. want.lines: pick the smallest quality that has at least that
+// many lines (the best one if none has). want.restore: put back what was set before.
+// Replies with the label of the current quality.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-quality' || !sender.tab) return;
+  chrome.scripting.executeScript({
+    target: { tabId: sender.tab.id, frameIds: [sender.frameId] },
+    world: 'MAIN',
+    args: [msg.want ?? null],
+    func: want => {
+      const p = document.querySelector('video.vmx-target')?.closest('.html5-video-player') || document.getElementById('movie_player');
+      if (!p?.getAvailableQualityData || !p.setPlaybackQualityRange) return null;
+      if (want?.restore) {
+        if (p.__vmxQuality) p.setPlaybackQualityRange(p.__vmxQuality, p.__vmxQuality);
+        delete p.__vmxQuality;
+        return null;
+      }
+      const label = () => p.getPlaybackQualityLabel?.() || '';
+      if (!want?.lines) return label();
+      const lines = q => parseInt(q.qualityLabel, 10) || 0;
+      const all = p.getAvailableQualityData().filter(q => q.isPlayable !== false && lines(q));
+      if (!all.length) return label();
+      const enough = all.map(lines).filter(n => n >= want.lines * 0.9);
+      const pick = enough.length ? Math.min(...enough) : Math.max(...all.map(lines));
+      const same = all.filter(q => lines(q) === pick);
+      const best = same.find(q => /premium/i.test(q.qualityLabel)) || same[0];
+      p.__vmxQuality ??= p.getPreferredQuality?.() || 'auto';
+      if (label() !== best.qualityLabel) p.setPlaybackQualityRange(best.quality, best.quality, best.formatId);
+      return label();
+    },
+  }).then(([res]) => reply(res?.result ?? null), () => reply(null));
+  return true; // the reply comes later
+});
+
+// Shape lock: give the popup window the size where the video fills it without black bars.
+async function fitWindow(tabId, { ratio, lead, force, area }) {
+  const tab = await chrome.tabs.get(tabId);
+  let win = await chrome.windows.get(tab.windowId);
+  if (win.type === 'normal' || !(ratio > 0)) return;
+  if (win.state !== 'normal') {
+    if (!force) return; // maximized or full screen by the user: leave it alone
+    await chrome.windows.update(win.id, { state: 'normal' });
+    await new Promise(r => setTimeout(r, 300));
+    win = await chrome.windows.get(win.id);
+  }
+  const { width: tw, height: th } = await chrome.tabs.get(tabId);
+  const fw = win.width - tw, fh = win.height - th; // borders and title bar
+  let w = tw;
+  if (lead === 'height') w = th * ratio;
+  else if (lead === 'area') w = Math.sqrt(tw * th * ratio);
+  else if (lead === 'picture') w = Math.min(tw, th * ratio);
+  w = Math.min(w, area.width - fw, (area.height - fh) * ratio); // must fit on the screen
+  const width = Math.round(w) + fw, height = Math.round(w / ratio) + fh;
+  if (Math.abs(width - win.width) <= 2 && Math.abs(height - win.height) <= 2) return;
+  const inside = (pos, size, start, room) => Math.round(Math.max(start, Math.min(pos, start + room - size)));
+  await chrome.windows.update(win.id, { width, height,
+    left: inside(win.left, width, area.left, area.width), top: inside(win.top, height, area.top, area.height) });
+}
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type === 'vmx-fit' && sender.tab) fitWindow(sender.tab.id, msg).catch(() => {});
 });
 
 // The volume slider: read (and first set, if asked) the volume of YouTube's player.

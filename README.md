@@ -1,4 +1,4 @@
-# Video Maximizer (Brave / Edge / Chrome extension)
+# Video Max (Brave / Edge / Chrome extension)
 
 Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint and most other players) and hides the site UI and most of the browser UI, while staying in windowed mode.
 
@@ -9,7 +9,7 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 
 ## Use
 - **Alt+Shift+V**: maximize the video / restore it
-- **Esc** or **double-click the video**: restore
+- **Esc**, **double-click the video**, or (YouTube) the button at the bottom right corner: restore
 - On YouTube: the button in the player controls, just left of the fullscreen button
 - On YouTube: **double-click the video** to maximize (instead of YouTube fullscreen)
 - Also works by clicking the extension's toolbar icon
@@ -30,8 +30,11 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 - YouTube: **mouse wheel** on the video changes the volume (5 % per notch), with the percent shown big
 - YouTube: play / pause and 10 s back / forward buttons under the timeline
 - YouTube: chapter borders on the timeline, and the chapter's name under the preview thumbnail
-- YouTube: **CC** button turns subtitles on / off; they are shown in large text
-- YouTube: sponsor parts are skipped while maximized (green on the timeline). To watch one anyway, go back or click into it. Marks come from [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA 4.0); only 4 characters of the video id's hash are sent there, not the id
+- YouTube: **CC** button (or C) turns subtitles on / off; they are shown in large text. Off by default, and the choice is remembered
+- YouTube: the picture quality is set to fit the window ("Premium" quality when your account has it); the label is next to the camera button. Restored when you leave
+- YouTube: the **lock** button gives the window the video's shape (no black bars). After you resize the window it snaps back to that shape. The choice is remembered
+- YouTube: the **camera** button saves the current picture as a full-size PNG
+- YouTube: sponsors, self-promotion, subscribe reminders and intros are skipped while maximized (colored on the timeline). The **SKIP** button chooses which. To watch one anyway, go back or click into it. Marks come from [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA 4.0); only 4 characters of the video id's hash are sent there, not the id
 - Click or drag on the timeline to seek
 - Hold the left mouse button on the video and drag left / right to scrub (full window width = whole video)
 - Hold **Shift** while dragging to scrub 10x slower, for precise positioning (works on the timeline too)

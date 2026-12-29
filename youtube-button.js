@@ -44,10 +44,10 @@
       e.stopPropagation();
       try {
         chrome.runtime.sendMessage({ type: 'vmx-toggle' }).catch(err =>
-          console.warn('[Video Maximizer] button message failed:', err));
+          console.warn('[Video Max] button message failed:', err));
       } catch (err) {
         // Extension was reloaded: this button is dead. Remove it; reload the page to get a new one.
-        console.warn('[Video Maximizer] extension was reloaded, reload the page:', err);
+        console.warn('[Video Max] extension was reloaded, reload the page:', err);
         btn.remove();
       }
     });
@@ -70,7 +70,7 @@
       if (fullscreen?.parentElement) fullscreen.parentElement.insertBefore(btn, fullscreen);
       else controls.appendChild(btn);
     } catch (err) {
-      console.warn('[Video Maximizer] could not add button:', err);
+      console.warn('[Video Max] could not add button:', err);
       return;
     }
     // Match the fullscreen button's size exactly so it lines up with the others.
@@ -81,7 +81,7 @@
     };
     requestAnimationFrame(matchSize);
     window.addEventListener('resize', matchSize);
-    console.info('[Video Maximizer] button added');
+    console.info('[Video Max] button added');
   }
 
   // Double-click on the video maximizes it instead of YouTube's own fullscreen.
@@ -96,9 +96,9 @@
     e.stopImmediatePropagation();
     try {
       chrome.runtime.sendMessage({ type: 'vmx-toggle' }).catch(err =>
-        console.warn('[Video Maximizer] double-click message failed:', err));
+        console.warn('[Video Max] double-click message failed:', err));
     } catch (err) {
-      console.warn('[Video Maximizer] extension was reloaded, reload the page:', err);
+      console.warn('[Video Max] extension was reloaded, reload the page:', err);
     }
   }, true);
 

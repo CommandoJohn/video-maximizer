@@ -58,38 +58,49 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   border-radius: 50%; background: #f03; box-shadow: 0 0 4px rgba(0,0,0,.6); }
 .bar:hover .head, .bar.drag .head { width: 22px; height: 22px; margin-left: -11px; margin-bottom: -9px; }
 .tip { position: absolute; bottom: 72px; transform: translateX(-50%); padding: 6px 10px; border-radius: 6px;
-  background: rgba(0,0,0,.85); font-size: 18px; white-space: nowrap; display: none;
+  background: rgba(0,0,0,.85); font-size: 15px; white-space: nowrap; display: none;
   text-align: center; pointer-events: none; }
 .thumb { display: none; margin: 0 0 6px; border-radius: 4px; background: #000 no-repeat; }
-.chap { font-size: 20px; max-width: 400px; overflow: hidden; text-overflow: ellipsis; }
+.chap { font-size: 16px; max-width: 400px; overflow: hidden; text-overflow: ellipsis; }
 .chap:empty { display: none; }
 .marks { position: absolute; inset: 0; }
 .marks div { position: absolute; top: 0; bottom: 0; }
 .marks .tick { width: 4px; margin-left: -2px; background: #000; }
-.marks .ad { background: #00d400; }
 .row { position: absolute; left: 24px; right: 28px; bottom: 6px; height: 44px; display: flex; align-items: center;
-  gap: 8px; font-size: 20px; text-shadow: 0 0 4px #000; }
+  gap: 8px; font-size: 16px; text-shadow: 0 0 4px #000; }
 .row button { all: unset; display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px;
-  border-radius: 8px; cursor: pointer; pointer-events: auto; font-weight: 700; }
+  border-radius: 8px; cursor: pointer; pointer-events: auto; font-weight: 500; }
 .row button:hover { background: rgba(255,255,255,.2); }
-.row svg { width: 32px; height: 32px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+.row svg { width: 28px; height: 28px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
 .row .body { fill: #fff; stroke: none; }
 .playing .play, .row :not(.playing) > svg > .pause { display: none; }
 .time { margin: 0 auto 0 8px; white-space: nowrap; }
-.row .cc { border: 2px solid #fff; height: 28px; min-width: 40px; border-radius: 6px; margin-right: 8px; }
+.row .pill { border: 1.5px solid #fff; height: 26px; min-width: 36px; border-radius: 6px; margin-right: 8px; padding: 0 6px; box-sizing: border-box; }
+.quality { white-space: nowrap; margin-right: 4px; }
+.menu { position: absolute; right: 28px; bottom: 56px; padding: 12px 18px; border-radius: 10px; background: rgba(0,0,0,.92);
+  font-size: 16px; pointer-events: auto; z-index: 1; }
+.menu[hidden] { display: none; }
+.menu label { display: flex; align-items: center; gap: 12px; padding: 7px 0; cursor: pointer; white-space: nowrap; }
+.menu input { width: 22px; height: 22px; margin: 0; accent-color: #fff; }
+.menu i { width: 16px; height: 16px; border-radius: 4px; }
+.row .shut, .locked .open { display: none; }
+.locked .shut { display: inline; }
+@media (max-width: 1040px) { .quality { display: none; } }
+@media (max-width: 880px) { .vol input { display: none; } }
+@media (max-width: 700px) { .row .opt { display: none !important; } }
 .row .cc.on { background: #fff; color: #000; text-shadow: none; }
 .vol { height: 44px; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
 .vol .cross, .vol.muted .wave { display: none; }
 .vol.muted .cross { display: inline; }
 .vol input { width: clamp(50px, 14vw, 160px); height: 24px; margin: 0; accent-color: #fff; cursor: pointer; }
-.vol .pct { min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+.vol .pct { min-width: 50px; text-align: right; font-variant-numeric: tabular-nums; }
 `;
   // Always-visible layer: subtitles, and big short messages (volume, skipped sponsor).
   const LAYER_CSS = `
 .big { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); padding: 10px 28px; border-radius: 12px;
-  background: rgba(0,0,0,.75); font-size: 56px; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity .25s; }
-.big.small { font-size: 32px; }
-.subs { position: absolute; left: 4%; right: 4%; bottom: 5%; text-align: center; font-size: clamp(24px, 3.6vw, 72px);
+  background: rgba(0,0,0,.75); font-size: 40px; font-weight: 500; white-space: nowrap; opacity: 0; transition: opacity .25s; }
+.big.small { font-size: 24px; }
+.subs { position: absolute; left: 4%; right: 4%; bottom: 5%; text-align: center; font-size: clamp(20px, 2.8vw, 56px);
   line-height: 1.35; transition: bottom .2s; }
 .subs.up { bottom: 150px; }
 .subs span { background: rgba(0,0,0,.75); padding: 2px 12px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
@@ -172,7 +183,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     // Lives directly under <html>, outside everything that gets hidden.
     host.style.cssText = 'all: initial; position: fixed !important; left: 0; right: 0; bottom: 0; height: 170px;'
       + 'z-index: 2147483647 !important; visibility: visible !important; opacity: 0; transition: opacity .25s;'
-      + 'pointer-events: none; color: #fff; font: 500 16px/1.2 system-ui, sans-serif;';
+      + 'pointer-events: none; color: #fff; font: 400 16px/1.2 system-ui, sans-serif;';
     const root = host.attachShadow({ mode: 'open' });
     el('style', '', root).textContent = UI_CSS;
     el('div', 'shade', root);
@@ -229,13 +240,44 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     back.textContent = '\u221210';
     fwd.textContent = '+10';
     const time = el('div', 'time', row);
-    const cc = button('Subtitles (C)', () => { ccButton()?.click(); readSubs(); });
+    const cc = button('Subtitles (C)', toggleSubs);
     cc.textContent = 'CC';
-    cc.classList.add('cc');
+    cc.classList.add('cc', 'pill');
+    const quality = el('div', 'quality');
+    cc.before(quality);
+    const shot = button('Save this picture as a file', savePicture);
+    icon(shot, [['', 'M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z'], ['', 'M12 9.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7']]);
+    cc.before(shot);
+
+    const menu = el('div', 'menu', root);
+    const boxes = [];
+    menu.hidden = true;
+    const skip = button('Choose what is skipped', () => {
+      menu.hidden = !menu.hidden;
+      boxes.forEach(([cat, box]) => { box.checked = !skipOff.has(cat); });
+    });
+    skip.textContent = 'SKIP';
+    skip.classList.add('pill');
+    cc.before(skip);
+    skip.style.display = shot.style.display = isYouTube ? '' : 'none';
+    for (const [cat, { name, color }] of Object.entries(SKIPS)) {
+      const label = el('label', '', menu);
+      const box = el('input', '', label);
+      box.type = 'checkbox';
+      boxes.push([cat, box]);
+      box.tabIndex = -1;
+      box.addEventListener('change', () => {
+        if (box.checked) skipOff.delete(cat); else skipOff.add(cat);
+        try { chrome.storage.local.set({ skipOff: [...skipOff] }).catch(() => {}); } catch { /* extension was reloaded */ }
+        box.blur();
+      });
+      el('i', '', label).style.background = color;
+      label.append(name);
+    }
 
     const layer = document.createElement('div');
     layer.style.cssText = 'all: initial; position: fixed !important; inset: 0; z-index: 2147483647 !important;'
-      + 'visibility: visible !important; pointer-events: none; color: #fff; font: 500 16px/1.2 system-ui, sans-serif;';
+      + 'visibility: visible !important; pointer-events: none; color: #fff; font: 400 16px/1.2 system-ui, sans-serif;';
     const lroot = layer.attachShadow({ mode: 'open' });
     el('style', '', lroot).textContent = LAYER_CSS;
     const subs = el('div', 'subs', lroot);
@@ -253,7 +295,13 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
       syncVolume({ volume: +volume.value, muted: false });
     });
     volume.addEventListener('change', () => volume.blur());
-    return { host, layer, subs, subsKey: '', big, bigTimer: 0, row, play, cc, marks, marksKey: '', chap, vol, volume, pct, volKey: '', bar, heat, buf, played, head, tip, thumb, tipTime, time, hoverX: null };
+    const lock = button("Lock the window to the video's shape", () => setLock(!locked));
+    icon(lock, [['body', 'M5 11h14v10H5z'], ['open', 'M8 11V7a4 4 0 0 1 7.6-1.7'], ['shut', 'M8 11V7a4 4 0 0 1 8 0v4']]);
+    for (const b of [back, fwd, shot, skip]) b.classList.add('opt'); // hidden in a small window
+    const exit = button('Leave the maximized view (Esc)', leave);
+    icon(exit, [['', 'M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6']]);
+
+    return { host, layer, subs, subsKey: '', big, bigTimer: 0, quality, menu, lock, row, play, cc, marks, marksKey: '', chap, vol, volume, pct, volKey: '', bar, heat, buf, played, head, tip, thumb, tipTime, time, hoverX: null };
   }
 
   // YouTube's "most replayed" graph, drawn from its data: { t, len, v } with times in seconds, v 0-1.
@@ -349,14 +397,29 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
   // YouTube keeps writing its subtitles into its (hidden) player: copy the text into our own
   // layer, in a size that suits the big picture.
   const ccButton = () => (isYouTube ? document.querySelector('.ytp-subtitles-button') : null);
+  const ccPressed = () => ccButton()?.getAttribute('aria-pressed') === 'true';
   let subsTimer = 0;
+  // Our own on / off, remembered: YouTube often has subtitles on without being asked.
+  let subsOn = false, subsHref = '';
+  chrome.storage.local.get('subsOn').then(r => { subsOn = !!r.subsOn; }).catch(() => {});
+  function toggleSubs() {
+    subsOn = !subsOn;
+    try { chrome.storage.local.set({ subsOn }).catch(() => {}); } catch { /* extension was reloaded */ }
+    if (ccPressed() !== subsOn) ccButton()?.click();
+    readSubs();
+  }
   function readSubs() {
     if (!ui) return;
     const b = ccButton();
     ui.cc.style.display = b && b.style.display !== 'none' ? '' : 'none';
-    ui.cc.classList.toggle('on', b?.getAttribute('aria-pressed') === 'true');
+    ui.cc.classList.toggle('on', subsOn);
+    // Wanted, but YouTube has them off: turn them on, once per video.
+    if (subsOn && b && !adShowing() && subsHref !== location.href) {
+      subsHref = location.href;
+      if (!ccPressed()) b.click();
+    }
     ui.subs.classList.toggle('up', shown);
-    const lines = isYouTube ? [...document.querySelectorAll('.ytp-caption-window-container .caption-visual-line')]
+    const lines = subsOn && isYouTube ? [...document.querySelectorAll('.ytp-caption-window-container .caption-visual-line')]
       .filter(l => !l.closest('.caption-window')?.querySelector('svg')) // the "Click for settings" notice
       .map(l => l.textContent.trim()).filter(Boolean) : [];
     const key = lines.join('\n');
@@ -371,16 +434,27 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
 
   // ---------- sponsor skipping (SponsorBlock) ----------
 
+  // SponsorBlock categories. Each can be turned off in the SKIP menu; the choice is remembered.
+  const SKIPS = {
+    sponsor: { name: 'Sponsor', color: '#00d400' },
+    selfpromo: { name: 'Self-promotion', color: '#ffe000' },
+    interaction: { name: 'Subscribe reminder', color: '#d050ff' },
+    intro: { name: 'Intro', color: '#00e0ff' },
+  };
+  let skipOff = new Set();
+  chrome.storage.local.get('skipOff').then(r => { skipOff = new Set(r.skipOff || []); }).catch(() => {});
+
   let lastT = null;
   const adShowing = () => isYouTube && !!document.querySelector('.html5-video-player.ad-showing');
 
   // The marks were made for one version of the video: ignore them if its length has changed.
-  const sponsors = () => board.segments.filter(s => !s.duration || Math.abs(s.duration - video.duration) < 2);
+  const sponsors = () => board.segments.filter(s => !skipOff.has(s.category)).filter(s => !s.duration || Math.abs(s.duration - video.duration) < 2);
 
   function onTime() {
     if (!video || !isYouTube) return;
     loadBoard();
     if (drag || video.seeking || adShowing()) return;
+    if (!board.quality) { board.quality = true; setQuality(); }
     const t = video.currentTime, prev = lastT;
     lastT = t;
     for (const s of sponsors()) {
@@ -388,18 +462,105 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
       // into the middle, or goes back after a skip, wants to see it.
       const entered = prev == null || (prev <= s.start && t - prev < 3);
       if (s.done || !entered || t < s.start || t > s.end - 1) continue;
+      // Parts can overlap or follow each other directly: skip them all at once.
+      let end = s.end;
       s.done = true;
-      lastT = s.end;
-      video.currentTime = Math.min(s.end, video.duration);
-      flash(`Sponsor skipped (${fmt(s.end - t)})`, true, 2500);
+      for (const o of sponsors().sort((a, b) => a.start - b.start)) {
+        if (o.start >= s.start && o.start <= end + 0.5) { o.done = true; end = Math.max(end, o.end); }
+      }
+      lastT = end;
+      video.currentTime = Math.min(end, video.duration);
+      flash(`${SKIPS[s.category].name} skipped (${fmt(end - t)})`, true, 2500);
       break;
     }
+  }
+
+  // ---------- picture quality ----------
+
+  // Ask YouTube for the quality that fits the window, "Premium" (better bitrate) when there is one.
+  async function setQuality() {
+    if (!isYouTube || !video?.videoWidth) return;
+    const { videoWidth: w, videoHeight: h } = video;
+    const scale = Math.min(innerWidth / w, innerHeight / h) * devicePixelRatio;
+    await askQuality({ lines: Math.min(w, h) * scale });
+    setTimeout(askQuality, 4000); // the new quality takes a moment to arrive
+  }
+  async function askQuality(want) {
+    if (!on || !ui) return;
+    try {
+      const label = await chrome.runtime.sendMessage({ type: 'vmx-quality', want });
+      if (ui) ui.quality.textContent = label || '';
+    } catch { /* extension was reloaded */ }
+  }
+  function onVideoSize() {
+    askQuality();
+    // The next video has another shape: keep the window about as big as it was.
+    if (Math.abs(video.videoWidth / video.videoHeight / lockRatio - 1) > 0.01) fitWindow('area');
+  }
+  let resizeTimer = 0;
+  function onResize() {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(() => {
+      const dw = Math.abs(outerWidth - lastW), dh = Math.abs(outerHeight - lastH);
+      lastW = outerWidth; lastH = outerHeight;
+      if (dw > 1 || dh > 1) fitWindow(dw >= dh ? 'width' : 'height'); // the side that was dragged decides
+    }, 250);
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (on && !adShowing()) setQuality(); }, 1000);
+  }
+
+  // ---------- window shape lock ----------
+
+  // Browsers can't hold a window's shape while it is being dragged, so the window snaps to the
+  // video's shape right after a resize. The background script does the resizing.
+  let locked = false, lockRatio = 0, fitTimer = 0, lastW = 0, lastH = 0;
+  chrome.storage.local.get('locked').then(r => { locked = !!r.locked; }).catch(() => {});
+
+  // lead: what stays as it is: 'width', 'height', 'area', or 'picture' (just cut off the black bars).
+  function fitWindow(lead, force = false) {
+    if (!locked || !on || !ui || !video?.videoWidth) return;
+    lockRatio = video.videoWidth / video.videoHeight;
+    const s = window.screen;
+    try {
+      chrome.runtime.sendMessage({ type: 'vmx-fit', ratio: lockRatio, lead, force,
+        area: { left: s.availLeft, top: s.availTop, width: s.availWidth, height: s.availHeight } }).catch(() => {});
+    } catch { /* extension was reloaded */ }
+  }
+  function setLock(v) {
+    locked = v;
+    ui.lock.classList.toggle('locked', locked);
+    try { chrome.storage.local.set({ locked }).catch(() => {}); } catch { /* extension was reloaded */ }
+    fitWindow('picture', true);
+  }
+
+  // ---------- save the picture ----------
+
+  // Full-size frame of the video itself, without the controls or subtitles.
+  function savePicture() {
+    if (!video?.videoWidth) return;
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+    const time = fmt(video.currentTime).replaceAll(':', '.');
+    const title = document.title.replace(/^\(\d+\)\s*/, '').replace(/ - YouTube$/, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 100);
+    try {
+      c.getContext('2d').drawImage(video, 0, 0);
+      c.toBlob(blob => {
+        if (!blob) return flash('Could not save the picture', true, 2500);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${title || 'video'} ${time}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        flash(`Picture saved (${c.width} \u00d7 ${c.height})`, true, 1800);
+      }, 'image/png');
+    } catch { flash('Could not save the picture', true, 2500); }
   }
 
   // Chapter borders and sponsor parts on the timeline.
   function drawMarks(d) {
     const ad = adShowing();
-    const key = [board.href, board.chapters.length, board.segments.length, board.heat.length, d, ad].join('|');
+    const key = [board.href, board.chapters.length, board.segments.length, board.heat.length, d, ad, ...skipOff].join('|');
     if (key === ui.marksKey) return;
     ui.marksKey = key;
     ui.marks.replaceChildren();
@@ -407,6 +568,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     if (ad) return;
     for (const s of sponsors()) {
       const m = el('div', 'ad', ui.marks);
+      m.style.background = SKIPS[s.category].color;
       m.style.left = s.start / d * 100 + '%';
       m.style.width = (Math.min(s.end, d) - s.start) / d * 100 + '%';
     }
@@ -539,6 +701,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     if (!ui) return;
     shown = false;
     ui.host.style.opacity = '0';
+    ui.menu.hidden = true;
   }
 
   // ---------- mouse ----------
@@ -582,7 +745,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     return area(n) >= area(video) * 0.6;
   }
 
-  const onVolumeUi = e => !!ui && !!e.composedPath?.().some(n => n === ui.vol || (n.localName === 'button' && ui.row.contains(n)));
+  const onVolumeUi = e => !!ui && !!e.composedPath?.().some(n => n === ui.vol || n === ui.menu || (n.localName === 'button' && ui.row.contains(n)));
 
   function onMouseMove(e) {
     document.documentElement.classList.remove('vmx-idle');
@@ -662,11 +825,22 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     e.stopImmediatePropagation();
   }
 
+  // Restore this frame, and have the background script restore the others and move the tab back.
+  function leave() {
+    if (!on) return;
+    set(false);
+    chrome.runtime.sendMessage({ type: 'vmx-exit' });
+  }
+
   function onKey(e) {
-    if (e.key === 'Escape' && on) {
-      set(false);
-      chrome.runtime.sendMessage({ type: 'vmx-exit' });
+    if (ui && isYouTube && e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.altKey && !e.metaKey
+      && !e.composedPath()[0].closest?.('input, textarea, [contenteditable]')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) toggleSubs();
+      return;
     }
+    if (e.key === 'Escape') leave();
   }
 
   // Double-click exits. Caught first and stopped, so the site doesn't also go fullscreen.
@@ -675,8 +849,7 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     e.preventDefault();
     e.stopImmediatePropagation();
     if (onVolumeUi(e)) return;
-    set(false);
-    chrome.runtime.sendMessage({ type: 'vmx-exit' });
+    leave();
   }
 
   const listeners = [
@@ -722,6 +895,12 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
       video.addEventListener('volumechange', onVolume);
       video.addEventListener('timeupdate', onTime);
       syncVolume();
+      video.addEventListener('resize', onVideoSize);
+      window.addEventListener('resize', onResize);
+      board.quality = false;
+      lastW = outerWidth; lastH = outerHeight;
+      // Locked last time too: fit once the new window has settled.
+      fitTimer = setTimeout(() => { ui.lock.classList.toggle('locked', locked); fitWindow('picture'); }, 900);
       lastT = null;
       readSubs();
       subsTimer = setInterval(readSubs, 100);
@@ -744,7 +923,12 @@ html.vmx-on.vmx-idle, html.vmx-on.vmx-idle * { cursor: none !important; }
     video?.removeEventListener('seeked', pumpSeek);
     video?.removeEventListener('volumechange', onVolume);
     video?.removeEventListener('timeupdate', onTime);
-    clearInterval(subsTimer);
+    video?.removeEventListener('resize', onVideoSize);
+    window.removeEventListener('resize', onResize);
+    clearInterval(subsTimer); clearTimeout(resizeTimer); clearTimeout(fitTimer);
+    if (isYouTube && ui) { // back to the quality setting from before
+      try { chrome.runtime.sendMessage({ type: 'vmx-quality', want: { restore: true } }).catch(() => {}); } catch { /* extension was reloaded */ }
+    }
     drag = null; overBar = overVol = false; seekPending = null;
     target = null; video = null; ancs = []; fills = []; shadowStyles = [];
     on = false;
