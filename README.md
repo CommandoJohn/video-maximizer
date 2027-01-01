@@ -7,6 +7,13 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 - **Edge**: open `edge://extensions`, turn on **Developer mode** (left side), click **Load unpacked**, pick this folder
 - **Chrome**: same as Brave, at `chrome://extensions`
 
+## Update
+When a newer version is out, a notice shows on YouTube. (The extension reads the version number from this GitHub repo at most every 6 hours.)
+
+1. Download [the newest version](https://github.com/CommandoJohn/video-maximizer/archive/refs/heads/main.zip) and unzip it
+2. Copy the files over the old ones, into the same folder
+3. Go back to YouTube and press **Restart now** in the notice. (Or press the reload arrow on the extensions page and reload YouTube)
+
 ## Use
 - **Alt+Shift+V**: maximize the video / restore it
 - **Esc**, **double-click the video**, or (YouTube) the button at the bottom right corner: restore

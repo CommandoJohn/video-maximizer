@@ -32,5 +32,7 @@ GOOD TO KNOW
 - If you already use the SponsorBlock extension, turn off one of the two.
 
 UPDATE
-Updates are not automatic. Replace the files in the folder with the new ones, click the reload arrow on
-the extensions page, and reload YouTube (F5).
+A notice shows on YouTube when a new version is out.
+1. Download https://github.com/CommandoJohn/video-maximizer/archive/refs/heads/main.zip and unzip it.
+2. Copy the files over the old ones, into the same folder.
+3. Go back to YouTube and press "Restart now" in the notice.

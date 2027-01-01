@@ -422,12 +422,57 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // the reply comes later
 });
 
+// Is there a newer version? The extension is installed from a folder, so the browser doesn't update it.
+// Reads the version number in the GitHub repo at most every 6 hours; nothing about the user is sent.
+// Replies { latest, current, page, ready }, where ready = the new files are in the folder already and
+// only a restart of the extension is missing. null = nothing to tell.
+const REPO = 'CommandoJohn/video-maximizer';
+const newer = (a, b) => {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+async function readVersion(url) {
+  const res = await fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+  const v = res.ok ? (await res.json()).version : '';
+  return /^\d+(\.\d+){0,3}$/.test(v) ? v : '';
+}
+async function findUpdate() {
+  const current = chrome.runtime.getManifest().version, now = Date.now();
+  const page = `https://github.com/${REPO}#update`;
+  let { update = {} } = await chrome.storage.local.get('update');
+  const quiet = name => update.later === name && now < update.until;
+  const inFolder = await readVersion(chrome.runtime.getURL('manifest.json')).catch(() => '');
+  if (inFolder && newer(inFolder, current)) return quiet('restart ' + inFolder) ? null : { latest: inFolder, current, page, ready: true };
+  if (!(now - update.at < 6 * 3600e3)) {
+    const latest = await readVersion(`https://raw.githubusercontent.com/${REPO}/main/manifest.json`).catch(() => '');
+    update = { ...update, at: now, latest: latest || update.latest };
+    await chrome.storage.local.set({ update });
+  }
+  if (!update.latest || !newer(update.latest, current)) return null;
+  if (quiet(update.latest)) return null;
+  return { latest: update.latest, current, page, ready: false };
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-update' || !sender.tab) return;
+  (async () => {
+    if (msg.restart) return chrome.runtime.reload();
+    if (msg.later) { // quiet about this version for a week
+      const { update = {} } = await chrome.storage.local.get('update');
+      await chrome.storage.local.set({ update: { ...update, later: msg.later, until: Date.now() + 7 * 24 * 3600e3 } });
+      return null;
+    }
+    return findUpdate();
+  })().then(r => reply(r ?? null), () => reply(null));
+  return true; // the reply comes later
+});
+
 // On install / reload, add the button to YouTube tabs that are already open
 // (the browser only injects content scripts into pages loaded after this).
 chrome.runtime.onInstalled.addListener(async () => {
   const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
   for (const t of tabs) {
-    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js', 'youtube-skip.js', 'youtube-quality.js', 'youtube-thumbs.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js', 'youtube-skip.js', 'youtube-quality.js', 'youtube-thumbs.js', 'youtube-update.js'] }).catch(() => {});
   }
 });
 

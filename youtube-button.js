@@ -54,10 +54,16 @@
     return btn;
   }
 
+  // After a reload of the extension the old copy must leave the button to the new one: if both keep
+  // putting back their own, the page freezes. Copies up to 1.24.0 don't give in, so give up after a few tries.
+  let observer = null, replaced = 0;
+  const alive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
   function ensureButton() {
+    if (!alive()) return observer?.disconnect();
     const existing = document.getElementById(ID);
     if (existing) {
-      if (existing.dataset.vmx === TOKEN) return;
+      if (existing.dataset.vmx === TOKEN || replaced >= 3) return;
+      replaced++;
       existing.remove(); // a dead button from before the extension was reloaded
     }
     const fullscreen = document.querySelector('.ytp-fullscreen-button');
@@ -255,5 +261,6 @@
 
   // YouTube changes pages without reloading, so keep checking that the button is there.
   ensureButton();
-  new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: true });
+  observer = new MutationObserver(ensureButton);
+  observer.observe(document.documentElement, { childList: true, subtree: true });
 })();

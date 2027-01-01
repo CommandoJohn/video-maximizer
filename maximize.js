@@ -39,6 +39,7 @@ html.vmx-on, html.vmx-on body { overflow: hidden !important; background: #000 !i
 html.vmx-on.vmx-idle:not(.vmx-scrolled), html.vmx-on.vmx-idle:not(.vmx-scrolled) * { cursor: none !important; }
 /* Twitch: a streamer's own add-on lies over the whole picture and would take every click. */
 html.vmx-on iframe.extension-view__iframe { pointer-events: none !important; }
+html.vmx-on #vmx-update { display: none !important; }
 html.vmx-scrolled video.vmx-target { height: calc(100vh - var(--vmx-y)) !important; }
 .vmx-info { visibility: hidden !important; }
 html.vmx-scrolled .vmx-info {
