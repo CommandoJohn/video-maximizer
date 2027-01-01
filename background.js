@@ -311,6 +311,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // the reply comes later
 });
 
+// The address of the tab, for copying its link from a player that sits in a frame.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type === 'vmx-page' && sender.tab) reply(sender.tab.url || '');
+});
+
 // Which video is in the player of the page (or the miniplayer)?
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== 'vmx-video-id' || !sender.tab) return;

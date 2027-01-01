@@ -215,6 +215,7 @@ i { width: 14px; height: 14px; border-radius: 3px; }
   window.addEventListener('mousedown', e => {
     if (!ui || ui.menu.hidden || e.composedPath().some(n => n === ui.host || n === button)) return;
     ui.menu.hidden = true;
+    window.__vmxMenuClick = e.timeStamp; // youtube-button.js: this click doesn't pause the video
   }, true);
 
   // ---------- start ----------

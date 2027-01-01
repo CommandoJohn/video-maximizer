@@ -218,6 +218,7 @@
     e.preventDefault();
     e.stopImmediatePropagation();
     clearTimeout(clickTimer);
+    if (down && window.__vmxMenuClick === down.at) return; // this click only closed a menu
     const side = sideOf(e);
     if (side) return edgeClick(e, v, side);
     edge = null;

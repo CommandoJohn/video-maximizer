@@ -90,6 +90,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 .rate span:empty, .ratio:empty { display: none; }
 .ratio { padding: 0 8px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 1500px) { .rate span, .ratio, .save span { display: none; } }
+.row .at { gap: 6px; padding: 0 8px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .row .pill { border: 1.5px solid #fff; height: 26px; min-width: 36px; border-radius: 6px; margin-right: 8px; padding: 0 6px; box-sizing: border-box; }
 .quality { white-space: nowrap; margin-right: 4px; }
 .menu { position: absolute; right: 28px; bottom: 56px; padding: 12px 18px; border-radius: 10px; background: rgba(0,0,0,.92);
@@ -108,9 +109,11 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 .menu i { width: 16px; height: 16px; border-radius: 4px; }
 .row .shut, .locked .open { display: none; }
 .locked .shut { display: inline; }
-@media (max-width: 1240px) { .quality { display: none; } }
-@media (max-width: 1140px) { .vol input { display: none; } }
-@media (max-width: 960px) { .row .far { display: none; } }
+@media (max-width: 1440px) { .at span { display: none; } }
+@media (max-width: 1440px) { .quality { display: none; } }
+@media (max-width: 1350px) { .vol input { display: none; } }
+@media (max-width: 1180px) { .row .far { display: none; } }
+@media (max-width: 970px) { .row .link { display: none !important; } }
 @media (max-width: 700px) { .row .opt { display: none !important; } }
 .row .cc.on { background: #fff; color: #000; text-shadow: none; }
 .vol { height: 44px; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
@@ -299,8 +302,15 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     const quality = el('div', 'quality');
     cc.before(quality);
     const shot = button('Save this picture as a file', savePicture);
+    const link = button('Copy the link', () => copyLink());
+    icon(link, [['', LINK_ICON]]);
+    const linkAt = button('Copy a link that starts from here', () => copyLink(true));
+    linkAt.classList.add('at');
+    for (const b of [link, linkAt]) b.classList.add('link');
+    icon(linkAt, [['', 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2']]);
+    const linkTime = el('span', '', linkAt);
     icon(shot, [['', 'M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z'], ['', 'M12 9.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7']]);
-    cc.before(shot);
+    cc.before(link, linkAt, shot);
 
     const menu = el('div', 'menu', root);
     const boxes = [];
@@ -351,11 +361,11 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     volume.addEventListener('change', () => volume.blur());
     const lock = button("Lock the window to the video's shape", () => setLock(!locked));
     icon(lock, [['body', 'M5 11h14v10H5z'], ['open', 'M8 11V7a4 4 0 0 1 7.6-1.7'], ['shut', 'M8 11V7a4 4 0 0 1 8 0v4']]);
-    for (const b of [back, fwd, shot, skip]) b.classList.add('opt'); // hidden in a small window
+    for (const b of [back, fwd, link, linkAt, shot, skip]) b.classList.add('opt'); // hidden in a small window
     const exit = button('Leave the maximized view (Esc)', leave);
     icon(exit, [['', 'M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6']]);
 
-    return { save, saveName, lists, listsKey: '', rates, ratio, host, layer, subs, subsKey: '', big, bigTimer: 0, quality, menu, lock, row, play, cc, marks, marksKey: '', chap, vol, volume, pct, volKey: '', bar, heat, buf, played, head, tip, thumb, tipTime, time, hoverX: null };
+    return { more, skip, linkAt, linkTime, save, saveName, lists, listsKey: '', rates, ratio, host, layer, subs, subsKey: '', big, bigTimer: 0, quality, menu, lock, row, play, cc, marks, marksKey: '', chap, vol, volume, pct, volKey: '', bar, heat, buf, played, head, tip, thumb, tipTime, time, hoverX: null };
   }
 
   // YouTube's "most replayed" graph, drawn from its data: { t, len, v } with times in seconds, v 0-1.
@@ -444,12 +454,13 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 
   // ---------- playlists ----------
 
-  // The quick list is found by its name, so it works as soon as such a list exists. The star in the menu
-  // chooses another one; the choice is remembered.
-  let quickName = 'Talteen 6';
+  // The quick list is the one chosen with the star in the menu; the choice is remembered. Until then it is
+  // a list called HOME_LIST if the account has one. Without either the save button opens the menu.
+  const HOME_LIST = 'Talteen 6';
+  let quickName = '';
   chrome.storage.local.get('quickList').then(r => { quickName = r.quickList || quickName; }).catch(() => {});
   const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  const quickList = () => board.lists?.find(l => sameName(l.title, quickName));
+  const quickList = () => board.lists?.find(l => sameName(l.title, quickName || HOME_LIST));
   async function askLists(mine, edit) {
     try {
       return await chrome.runtime.sendMessage({ type: 'vmx-lists', id: mine.id, edit }) || { error: 'Could not reach YouTube' };
@@ -466,7 +477,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     if (!mine.lists) await loadLists(mine);
     if (!on || !ui || mine !== board) return;
     if (!mine.lists) return flash(mine.listsError || 'The video is still loading', true, 2500);
-    if (!quickList()) flash(`No playlist called ${quickName}: choose one with the star`, true, 2500);
+    if (!quickList()) flash(quickName ? `No playlist called ${quickName}: choose one with the star` : 'Star a playlist to save to it with one click', true, 2500);
     drawLists();
     ui.menu.hidden = true;
     ui.lists.hidden = false;
@@ -489,8 +500,9 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     if (key === ui.listsKey) return;
     ui.listsKey = key;
     ui.save.classList.toggle('on', !!quick?.has);
-    ui.saveName.textContent = quickName;
-    ui.save.title = `${quick?.has ? 'Remove from' : 'Save to'} ${quickName}`;
+    const name = quick?.title || quickName;
+    ui.saveName.textContent = name || 'Save';
+    ui.save.title = name ? `${quick?.has ? 'Remove from' : 'Save to'} ${name}` : 'Save to a playlist';
     ui.lists.replaceChildren(...all.map(l => {
       const label = el('label', ''), box = el('input', '', label);
       box.type = 'checkbox';
@@ -832,6 +844,91 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     fitWindow('picture', true);
   }
 
+  // ---------- copy the link ----------
+
+  const LINK_ICON = 'M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2';
+
+  // The page's address made to start at t seconds, or null if the site has no known way to do that.
+  function timedLink(href, t) {
+    const u = new URL(href), is = name => u.hostname === name || u.hostname.endsWith('.' + name);
+    if (is('twitch.tv') && /\/(videos?|v)\/\d+/.test(u.pathname)) {
+      u.searchParams.set('t', `${Math.floor(t / 3600)}h${Math.floor(t / 60) % 60}m${t % 60}s`);
+    } else if (is('vimeo.com')) {
+      u.hash = `t=${t}s`;
+    } else if (is('sharepoint.com') && /\/stream\.aspx$/i.test(u.pathname)) {
+      u.searchParams.set('nav', btoa(JSON.stringify({ playbackOptions: { startTimeInSeconds: t } })));
+    } else return null;
+    return u.href;
+  }
+
+  // YouTube: a short link to the video. Elsewhere: the address of the tab (this may be a frame inside it).
+  async function copyLink(here = false) {
+    const say = (text, ms) => { if (ui) flash(text, true, ms); else chip?.say(text, ms); };
+    const t = Math.floor(video?.currentTime || 0);
+    let link = '', timed = here;
+    const id = isYouTube && (location.href.match(/(?:[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})/)?.[1] || board.id);
+    if (id) link = `https://youtu.be/${id}` + (here ? `?t=${t}` : '');
+    else {
+      try { link = await chrome.runtime.sendMessage({ type: 'vmx-page' }); } catch { /* extension was reloaded */ }
+      link = link || (window === window.top ? location.href : document.referrer);
+      if (!link) return say('Could not copy the link', 2500);
+      const at = here && timedLink(link, t);
+      timed = !!at;
+      link = at || link;
+    }
+    if (!await copyText(link)) return say('Could not copy the link', 2500);
+    if (here && !timed) say('Link copied, but this site cannot start from a chosen time', 3500);
+    else say(timed ? `Link copied, starts from ${fmt(t)}` : 'Link copied', 1800);
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* not allowed in this frame */ }
+    let done = false;
+    const put = e => { e.clipboardData.setData('text/plain', text); e.preventDefault(); e.stopImmediatePropagation(); done = true; };
+    window.addEventListener('copy', put, true);
+    try { document.execCommand('copy'); } catch { /* done stays false */ }
+    window.removeEventListener('copy', put, true);
+    return done;
+  }
+
+  // Sites that keep their own controls don't get our overlay, only these two buttons at the top right.
+  let chip = null;
+  function buildChip() {
+    const host = document.createElement('div');
+    host.style.cssText = 'all: initial; position: fixed !important; top: 16px; right: 16px; z-index: 2147483647 !important;'
+      + 'visibility: visible !important; transition: opacity .25s; color: #fff; font: 500 16px/1.2 system-ui, sans-serif;';
+    const root = host.attachShadow({ mode: 'open' });
+    el('style', '', root).textContent = `
+.box { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: rgba(0,0,0,.8); }
+.say { padding: 12px 16px; } [hidden] { display: none !important; }
+button { all: unset; padding: 12px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+button:hover { background: rgba(255,255,255,.2); }`;
+    const box = el('div', 'box', root), note = el('div', 'say', box);
+    const make = (text, here) => {
+      const b = el('button', '', box);
+      b.textContent = text;
+      b.tabIndex = -1;
+      b.addEventListener('mousedown', e => e.preventDefault());
+      b.addEventListener('click', e => { e.stopPropagation(); copyLink(here); });
+      return b;
+    };
+    const plain = make('Copy link', false), at = make('', true);
+    let timer = 0, until = 0;
+    note.hidden = true;
+    const draw = () => {
+      const saying = performance.now() < until;
+      note.hidden = !saying;
+      plain.hidden = saying;
+      at.hidden = saying || !video || !isFinite(video.duration);
+      if (video) at.textContent = 'Link from ' + fmt(video.currentTime);
+    };
+    draw();
+    timer = setInterval(draw, 250);
+    return { host, show: v => { host.style.opacity = v || performance.now() < until ? '1' : '0'; host.style.pointerEvents = v ? 'auto' : 'none'; },
+      say: (text, ms) => { note.textContent = text; until = performance.now() + ms; draw(); },
+      stop: () => { clearInterval(timer); host.remove(); } };
+  }
+
   // ---------- save the picture ----------
 
   // Full-size frame of the video itself, without the controls or subtitles.
@@ -979,6 +1076,8 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       if (video.buffered.start(i) <= video.currentTime + 1) bufEnd = Math.max(bufEnd, video.buffered.end(i));
     }
     ui.buf.style.width = (seekable ? clamp(bufEnd / d, 0, 1) : 0) * 100 + '%';
+    ui.linkAt.style.display = seekable && !adShowing() ? '' : 'none';
+    ui.linkTime.textContent = 'from ' + fmt(t);
     ui.time.textContent = seekable ? `${fmt(t)} / ${fmt(d)}` : 'LIVE';
 
     if (scrubbing) {
@@ -1014,6 +1113,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       if (overBar || overVol || drag) return scheduleIdle();
       document.documentElement.classList.add('vmx-idle');
       hide();
+      chip?.show(false);
     }, 2500);
   }
 
@@ -1046,7 +1146,8 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     return area(n) >= area(video) * 0.6;
   }
 
-  const onVolumeUi = e => !!ui && !!e.composedPath?.().some(n => n === ui.vol || n === ui.menu || n === ui.lists || (n.localName === 'button' && ui.row.contains(n)));
+  const onChip = e => !!chip && !!e.composedPath?.().includes(chip.host);
+  const onVolumeUi = e => onChip(e) || !!ui && !!e.composedPath?.().some(n => n === ui.vol || n === ui.menu || n === ui.lists || (n.localName === 'button' && ui.row.contains(n)));
 
   function onMouseMove(e) {
     document.documentElement.classList.remove('vmx-idle');
@@ -1056,6 +1157,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       ui.hoverX = e.clientX;
       show();
     }
+    if (chip) { overVol = onChip(e); chip.show(true); }
     scheduleIdle();
 
     if (!drag || !video) return;
@@ -1082,7 +1184,23 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     seekSoon(drag.t);
   }
 
+  // A press outside an open menu only closes it. The time of the press is left for youtube-button.js,
+  // so that the click that follows doesn't pause the video. Our own buttons still work with one click.
+  const menuOpen = () => !!ui && (!ui.menu.hidden || !ui.lists.hidden);
+  function closeMenus(e) {
+    const path = e.composedPath();
+    if (!menuOpen() || path.some(n => n === ui.menu || n === ui.lists || n === ui.more || n === ui.skip)) return false;
+    ui.menu.hidden = ui.lists.hidden = true;
+    if (onVolumeUi(e)) return false;
+    window.__vmxMenuClick = e.timeStamp;
+    return true;
+  }
+
   function onMouseDown(e) {
+    if (closeMenus(e)) {
+      if (e.target === ui.host) { e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
     if (e.button !== 0 || !video || !isFinite(video.duration) || onVolumeUi(e)) return;
     const onBar = ui && e.target === ui.host;
     const hit = e.composedPath ? e.composedPath()[0] : e.target;
@@ -1142,7 +1260,8 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       return;
     }
     if (e.key !== 'Escape') return;
-    if (infoGoal > 0) scrollInfo(0); // first back to the picture
+    if (menuOpen()) ui.menu.hidden = ui.lists.hidden = true; // first the menu
+    else if (infoGoal > 0) scrollInfo(0); // then back to the picture
     else leave();
   }
 
@@ -1197,6 +1316,9 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     if (video && tgt === video) { // bare video: add our timeline
       ui = ui || buildUI();
       root.append(ui.layer, ui.host);
+    } else if (video) {
+      chip = buildChip();
+      root.append(chip.host);
     }
     video?.addEventListener('seeked', pumpSeek);
     for (const [ev, fn] of listeners) window.addEventListener(ev, fn, { capture: true, passive: false });
@@ -1233,6 +1355,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     clearTimeout(idleTimer);
     cancelAnimationFrame(rafId); rafId = 0;
     if (ui) { hide(); ui.host.remove(); ui.layer.remove(); ui.big.style.opacity = '0'; ui.volKey = ''; }
+    chip?.stop(); chip = null;
     video?.removeEventListener('seeked', pumpSeek);
     video?.removeEventListener('volumechange', onVolume);
     video?.removeEventListener('timeupdate', onTime);
