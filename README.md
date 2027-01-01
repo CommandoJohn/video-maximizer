@@ -10,6 +10,15 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 ## Update
 When a newer version is out, a notice shows on YouTube. (The extension reads the version number from this GitHub repo at most every 6 hours.)
 
+Press **Install the update** in the notice. The extension downloads the new files from this repo, writes them into its own folder and restarts.
+
+The first time, the browser needs two things:
+- **Brave only**: open `brave://flags/#file-system-access-api`, choose **Enabled** and press **Relaunch** (the update page has a button for this)
+- Choose the folder Video Max is in. If the browser asks later, choose **Allow on every visit** and then **Save changes**
+
+In a git folder the replaced files are kept in `old-version`.
+
+By hand:
 1. Download [the newest version](https://github.com/CommandoJohn/video-maximizer/archive/refs/heads/main.zip) and unzip it
 2. Copy the files over the old ones, into the same folder
 3. Go back to YouTube and press **Restart now** in the notice. (Or press the reload arrow on the extensions page and reload YouTube)

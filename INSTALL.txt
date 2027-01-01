@@ -33,6 +33,10 @@ GOOD TO KNOW
 
 UPDATE
 A notice shows on YouTube when a new version is out.
+Press "Install the update" and follow the page that opens. The first time you choose the Video Max
+folder, and in Brave you also turn on one setting. After that the button does everything.
+
+By hand:
 1. Download https://github.com/CommandoJohn/video-maximizer/archive/refs/heads/main.zip and unzip it.
 2. Copy the files over the old ones, into the same folder.
 3. Go back to YouTube and press "Restart now" in the notice.

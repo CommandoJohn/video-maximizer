@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Max",
-  "version": "1.25.0",
+  "version": "1.26.0",
   "description": "Fill the screen with the video (YouTube, Twitch, Areena, SharePoint and most other players) and hide the page and browser UI. Toggle with Alt+Shift+V or Esc.",
   "permissions": ["scripting", "storage", "activeTab", "downloads"],
   "host_permissions": ["<all_urls>"],

@@ -43,7 +43,7 @@ button:hover, button:focus-visible { outline: 2px solid #fff; }
       row.append(b);
     };
     if (r.ready) button('Restart now', () => { ask({ restart: true }); setTimeout(() => location.reload(), 2000); }, 'main');
-    else button('Get the update', () => window.open(r.page, '_blank', 'noopener'), 'main');
+    else button('Install the update', () => ask({ install: true }), 'main');
     button('Later', () => { ask({ later: (r.ready ? 'restart ' : '') + r.latest }); host?.remove(); host = null; });
     root.append(style, box);
     document.documentElement.append(host);
