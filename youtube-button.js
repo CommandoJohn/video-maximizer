@@ -186,7 +186,9 @@
   function jump(v, side, first) {
     hinted = side;
 
-    const end = isFinite(v.duration) ? v.duration : Infinity;
+    // Just before the end and paused, so that YouTube doesn't start the next video.
+    const end = isFinite(v.duration) ? Math.max(0, v.duration - 0.3) : Infinity;
+    if (v.currentTime + side * JUMP >= end) v.pause();
     v.currentTime = Math.max(0, Math.min(v.currentTime + side * JUMP, end));
     total = first ? JUMP : total + JUMP;
     busyUntil = performance.now() + 350;

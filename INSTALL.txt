@@ -1,0 +1,36 @@
+VIDEO MAX - browser extension for Brave, Edge and Chrome (computer only)
+
+Fills the whole screen with the video and skips sponsor segments on YouTube.
+
+INSTALL
+1. Unzip the file into a folder you will keep. If you delete the folder, the extension stops working.
+2. Open the extensions page in your browser:
+   Brave:  brave://extensions
+   Edge:   edge://extensions
+   Chrome: chrome://extensions
+3. Turn on "Developer mode".
+4. Click "Load unpacked".
+5. Choose the unzipped folder (the one with manifest.json in it).
+6. Reload any open YouTube tabs (F5).
+
+USE
+- Maximize a video: Alt+Shift+V, or double-click the middle of a YouTube video
+- Go back: Esc
+- Menu of the most used actions: right-click the maximized video
+- Jump 5 seconds: double-click near the left or right edge
+  (not on Netflix, Disney+, Prime Video or HBO Max: use their own controls there)
+- Copy a link: move the mouse, then click the link icon. The clock icon copies a link that starts from
+  the current time (YouTube and some other sites).
+- Save to a playlist: click the arrow next to "Save". Star a playlist to save to it with one click.
+- Sponsor skipping works everywhere on YouTube. Choose what is skipped with the skip button in the
+  YouTube player. It does not block YouTube's own ads.
+
+GOOD TO KNOW
+- The browser warns that the extension can read all websites. It needs this to find videos on different sites.
+- To show likes and dislikes, it sends YouTube video IDs to Return YouTube Dislike. To find sponsor
+  segments, it sends a small part of a scrambled video ID to SponsorBlock.
+- If you already use the SponsorBlock extension, turn off one of the two.
+
+UPDATE
+Updates are not automatic. Replace the files in the folder with the new ones, click the reload arrow on
+the extensions page, and reload YouTube (F5).

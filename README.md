@@ -21,6 +21,8 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 - YouTube: the bare video fills the window, with the extension's own timeline
 - Other sites (Twitch, Yle Areena, SharePoint / Stream, ...): the site's whole player fills the window, so its own controls and subtitles keep working
 - Videos inside iframes (embedded players) and inside shadow DOM are found too
+- Netflix, Disney+, Prime Video and HBO Max: dragging and edge double-clicks do not seek, because their players can stop with an error. Use the site's own controls; a double-click anywhere restores
+- Twitch: a streamer's own add-ons on the picture can be seen but not clicked while maximized
 - Live streams: drag-scrubbing is off (nothing to scrub)
 - The tab moves into a bare full screen window on the same monitor: no tabs, toolbar, title bar or taskbar. Going back restores the browser window's old size and place
 - Restoring puts the tab back where it was
@@ -38,11 +40,12 @@ Fills the browser window with the video (YouTube, Twitch, Yle Areena, SharePoint
 - YouTube: **save to a playlist**. The arrow opens all the playlists of your own YouTube account, and the star there chooses the quick list. The ribbon button saves the video to the quick list or removes it; before you have chosen one, it opens the playlists
 - YouTube front page and search: likes and the share of likes on each video's thumbnail (green from 95 %, orange under 80 %; not on shorts or playlists), also from Return YouTube Dislike. The service is sent the ids of the videos you maximize and of the thumbnails on your screen, without cookies
 - YouTube: the **lock** button gives the window the video's shape (no black bars). After you resize the window it snaps back to that shape. The choice is remembered
+- **Right-click** while maximized: a menu of the most used actions (copy link, copy link from this point, save to the quick list, all playlists, save picture, subtitles, like, leave). Only what works on the site is listed. **Shift + right-click** opens the browser's own menu
 - **Copy the link**: the link button copies the video's address, and the one next to it ("from 1:23") a link that starts from this point. On YouTube they are in the row under the timeline, on other sites at the top right when the mouse moves. Starting from a point works on YouTube, Twitch recordings, Vimeo and SharePoint / Stream; on other sites the plain link is copied and a message says so
 - YouTube: the **camera** button saves the current picture as a full-size PNG in the folder `Video Max` inside the browser's download folder (extensions cannot save anywhere else). To have the pictures in Pictures instead, make a folder link once per computer:
   - Windows (PowerShell): `mkdir "$HOME\Pictures\Video Max"; New-Item -ItemType Junction -Path "$HOME\Downloads\Video Max" -Target "$HOME\Pictures\Video Max"`
   - Mac: `mkdir -p ~/Pictures/"Video Max" && ln -s ~/Pictures/"Video Max" ~/Downloads/"Video Max"`
 - YouTube: sponsors, self-promotion, subscribe reminders and intros are skipped everywhere on YouTube, maximized or not, and shown in color on the timeline. The skip button in YouTube's player (or **SKIP** when maximized) chooses which. To watch one anyway, press **Undo** in the notice, go back or click into it. Marks come from [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA 4.0); only 4 characters of the video id's hash are sent there, not the id
 - Click or drag on the timeline to seek
-- Hold the left mouse button on the video and drag left / right to scrub (full window width = whole video)
+- Hold the left mouse button on the video and drag left / right to scrub (full window width = a quarter of the video, 2 to 15 minutes). Going to the end stops there and does not start the next video
 - Hold **Shift** while dragging to scrub 10x slower, for precise positioning (works on the timeline too)

@@ -37,6 +37,8 @@ video.vmx-target, video.vmx-fill { object-fit: contain !important; background: #
   const CSS = `
 html.vmx-on, html.vmx-on body { overflow: hidden !important; background: #000 !important; }
 html.vmx-on.vmx-idle:not(.vmx-scrolled), html.vmx-on.vmx-idle:not(.vmx-scrolled) * { cursor: none !important; }
+/* Twitch: a streamer's own add-on lies over the whole picture and would take every click. */
+html.vmx-on iframe.extension-view__iframe { pointer-events: none !important; }
 html.vmx-scrolled video.vmx-target { height: calc(100vh - var(--vmx-y)) !important; }
 .vmx-info { visibility: hidden !important; }
 html.vmx-scrolled .vmx-info {
@@ -134,6 +136,9 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 `;
 
   const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
+  // Players of protected films can stop with an error if the video is moved from outside. On these sites we
+  // never seek: no scrubbing, no edge jumps, no timeline of our own. The site's own controls do it.
+  const noSeek = /(^|\.)(netflix\.com|disneyplus\.com|primevideo\.com|amazon\.[a-z.]+|hbomax\.com|max\.com)$/.test(location.hostname);
 
   let on = false, target = null, video = null, styleEl = null, idleTimer = null;
   let ancs = [], fills = [], shadowStyles = [];
@@ -141,6 +146,16 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 
   const area = el => { const r = el.getBoundingClientRect(); return r.width * r.height; };
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  // A drag across the whole window moves this many seconds: a quarter of the video, but 2-15 minutes.
+  const dragSpan = d => Math.min(d, clamp(d / 4, 120, 900));
+  // Moving to the very end would make the site start the next video. Stop just before it, paused.
+  const END_GAP = 0.3;
+  function seekTo(v, t) {
+    const last = isFinite(v.duration) ? Math.max(0, v.duration - END_GAP) : Infinity;
+    if (t >= last) v.pause();
+    v.currentTime = clamp(t, 0, last);
+    return t < last; // false = at the end
+  }
   const SLOW = 10; // Shift + drag scrubs this many times slower
 
   // Parent element, stepping out of shadow roots to their host.
@@ -256,7 +271,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       parent.append(svg);
     }
     const jump = s => {
-      if (video) video.currentTime = clamp(video.currentTime + s, 0, isFinite(video.duration) ? video.duration : Infinity);
+      if (video) seekTo(video, video.currentTime + s);
     };
     const back2m = button('Back 2 min', () => jump(-120));
     const back30 = button('Back 30 s', () => jump(-30));
@@ -576,6 +591,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     if (!on || !isYouTube || window !== window.top) return;
     if (!/^\/(watch|shorts|live|embed)\b/.test(location.pathname)) return leave();
     resetInfo();
+    hideMenus();
   }
   document.addEventListener('yt-navigate-finish', onNavigate);
 
@@ -1110,7 +1126,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       // Keep the controls up while the mouse is on the timeline or while scrubbing.
-      if (overBar || overVol || drag) return scheduleIdle();
+      if (overBar || overVol || drag || menuOpen()) return scheduleIdle();
       document.documentElement.classList.add('vmx-idle');
       hide();
       chip?.show(false);
@@ -1126,7 +1142,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
     const t = seekPending;
     seekPending = null;
     lastSeekAt = performance.now();
-    video.currentTime = t;
+    seekTo(video, t);
   }
   function seekSoon(t) {
     seekPending = t;
@@ -1147,7 +1163,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
   }
 
   const onChip = e => !!chip && !!e.composedPath?.().includes(chip.host);
-  const onVolumeUi = e => onChip(e) || !!ui && !!e.composedPath?.().some(n => n === ui.vol || n === ui.menu || n === ui.lists || (n.localName === 'button' && ui.row.contains(n)));
+  const onVolumeUi = e => onChip(e) || !!ctx && !!e.composedPath?.().includes(ctx) || !!ui && !!e.composedPath?.().some(n => n === ui.vol || n === ui.menu || n === ui.lists || (n.localName === 'button' && ui.row.contains(n)));
 
   function onMouseMove(e) {
     document.documentElement.classList.remove('vmx-idle');
@@ -1178,30 +1194,84 @@ button:hover { background: rgba(255,255,255,.2); }`;
       // Movement since the last event, so Shift can be pressed or released mid-drag.
       const step = e.clientX - drag.lastX;
       drag.lastX = e.clientX;
-      // Dragging across the whole window width = the whole video (10 widths with Shift).
-      drag.t = clamp(drag.t + (step / window.innerWidth) * d * rate, 0, d);
+      drag.t = clamp(drag.t + (step / window.innerWidth) * dragSpan(d) * rate, 0, d);
     }
     seekSoon(drag.t);
   }
 
   // A press outside an open menu only closes it. The time of the press is left for youtube-button.js,
   // so that the click that follows doesn't pause the video. Our own buttons still work with one click.
-  const menuOpen = () => !!ui && (!ui.menu.hidden || !ui.lists.hidden);
+  const menuOpen = () => !!ctx || !!ui && (!ui.menu.hidden || !ui.lists.hidden);
+  function hideMenus() {
+    ctx?.remove();
+    ctx = null;
+    if (ui) ui.menu.hidden = ui.lists.hidden = true;
+  }
+  let menuPress = false; // the latest press only closed a menu
   function closeMenus(e) {
-    const path = e.composedPath();
-    if (!menuOpen() || path.some(n => n === ui.menu || n === ui.lists || n === ui.more || n === ui.skip)) return false;
-    ui.menu.hidden = ui.lists.hidden = true;
+    menuPress = false;
+    if (!menuOpen() || e.composedPath().some(n => n === ctx || (ui && (n === ui.menu || n === ui.lists || n === ui.more || n === ui.skip)))) return false;
+    hideMenus();
     if (onVolumeUi(e)) return false;
     window.__vmxMenuClick = e.timeStamp;
-    return true;
+    return menuPress = true;
+  }
+
+  // ---------- right-click menu ----------
+
+  // The most used actions, where the mouse is. Only those that work on this site and video are listed.
+  // Shift + right-click opens the browser's own menu.
+  let ctx = null;
+  function onContextMenu(e) {
+    if (e.shiftKey || inInfo(e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (ctx && e.composedPath().includes(ctx)) return;
+    hideMenus();
+    drag = null; // on a Mac, Ctrl + click also starts as a press of the left button
+    const mine = isYouTube && window === window.top && !!ui, quick = mine && quickList();
+    const items = [
+      ['Copy link', () => copyLink()],
+      video && isFinite(video.duration) && !adShowing() && [`Copy link from ${fmt(video.currentTime)}`, () => copyLink(true)],
+      quick && [`${quick.has ? 'Remove from' : 'Save to'} ${quick.title}`, () => setInList(quick, !quick.has)],
+      mine && ['All playlists', openLists],
+      isYouTube && ui && ['Save picture', savePicture],
+      ui && ccButton() && ui.cc.style.display !== 'none' && [subsOn ? 'Subtitles off' : 'Subtitles on', toggleSubs],
+      rateButton('like') && [rated('like') ? 'Remove like' : 'Like', () => rate('like')],
+      ['Leave the maximized view', leave],
+    ].filter(Boolean);
+
+    ctx = document.createElement('div');
+    ctx.style.cssText = 'all: initial; position: fixed !important; left: 0; top: 0; z-index: 2147483647 !important;'
+      + 'visibility: visible !important; color: #fff; font: 500 17px/1.2 system-ui, sans-serif;';
+    const root = ctx.attachShadow({ mode: 'open' });
+    el('style', '', root).textContent = `
+.ctx { padding: 6px; border-radius: 10px; background: rgba(0,0,0,.92); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+button { all: unset; display: block; box-sizing: border-box; width: 100%; max-width: 420px; padding: 11px 18px; border-radius: 6px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button:hover { background: rgba(255,255,255,.2); }`;
+    const box = el('div', 'ctx', root);
+    for (const [text, run] of items) {
+      const b = el('button', '', box);
+      b.textContent = text;
+      b.tabIndex = -1;
+      b.addEventListener('mousedown', ev => ev.preventDefault());
+      b.addEventListener('click', () => { hideMenus(); run(); });
+    }
+    for (const type of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']) ctx.addEventListener(type, ev => ev.stopPropagation());
+    document.documentElement.append(ctx);
+    const r = ctx.getBoundingClientRect();
+    ctx.style.left = clamp(e.clientX, 0, Math.max(0, innerWidth - r.width - 8)) + 'px';
+    ctx.style.top = clamp(e.clientY, 0, Math.max(0, innerHeight - r.height - 8)) + 'px';
+    onMouseMove(e);
   }
 
   function onMouseDown(e) {
     if (closeMenus(e)) {
-      if (e.target === ui.host) { e.preventDefault(); e.stopPropagation(); }
+      if (ui && e.target === ui.host) { e.preventDefault(); e.stopPropagation(); }
       return;
     }
-    if (e.button !== 0 || !video || !isFinite(video.duration) || onVolumeUi(e)) return;
+    if (noSeek || e.button !== 0 || !video || !isFinite(video.duration) || onVolumeUi(e)) return;
     const onBar = ui && e.target === ui.host;
     const hit = e.composedPath ? e.composedPath()[0] : e.target;
     if (!onBar && !onVideoSurface(hit)) return;
@@ -1227,8 +1297,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
     if (d.moved || d.mode === 'bar') {
       seekPending = null;
       if (video) {
-        video.currentTime = d.t;
-        if (d.wasPlaying) video.play().catch(() => {});
+        if (seekTo(video, d.t) && d.wasPlaying) video.play().catch(() => {});
       }
       // Swallow the click that follows, so the site doesn't also toggle play/pause.
       suppressClick = true;
@@ -1238,8 +1307,8 @@ button:hover { background: rgba(255,255,255,.2); }`;
   }
 
   function onClick(e) {
-    if (!suppressClick) return;
-    suppressClick = false;
+    if (!suppressClick && !menuPress) return;
+    suppressClick = menuPress = false;
     e.preventDefault();
     e.stopImmediatePropagation();
   }
@@ -1260,7 +1329,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
       return;
     }
     if (e.key !== 'Escape') return;
-    if (menuOpen()) ui.menu.hidden = ui.lists.hidden = true; // first the menu
+    if (menuOpen()) hideMenus(); // first the menu
     else if (infoGoal > 0) scrollInfo(0); // then back to the picture
     else leave();
   }
@@ -1273,8 +1342,8 @@ button:hover { background: rgba(255,255,255,.2); }`;
     e.stopImmediatePropagation();
     if (onVolumeUi(e)) return;
     const side = e.clientX < innerWidth * 0.22 ? -1 : e.clientX > innerWidth * 0.78 ? 1 : 0;
-    if (side && video && isFinite(video.duration) && onVideoSurface(e.composedPath()[0])) {
-      video.currentTime = clamp(video.currentTime + side * 5, 0, video.duration);
+    if (side && !noSeek && video && isFinite(video.duration) && onVideoSurface(e.composedPath()[0])) {
+      seekTo(video, video.currentTime + side * 5);
       if (ui) flash(side < 0 ? '\u22125 s' : '+5 s');
       return;
     }
@@ -1285,6 +1354,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
   const listeners = [
     ['mousemove', onMouseMove], ['mousedown', onMouseDown], ['mouseup', onMouseUp],
     ['click', onClick], ['keydown', onKey], ['dblclick', onDblClick], ['wheel', onWheel],
+    ['contextmenu', onContextMenu],
   ];
 
   // ---------- on / off ----------
@@ -1313,7 +1383,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
     });
 
     root.classList.add('vmx-on');
-    if (video && tgt === video) { // bare video: add our timeline
+    if (video && tgt === video && !noSeek) { // bare video: add our timeline
       ui = ui || buildUI();
       root.append(ui.layer, ui.host);
     } else if (video) {
@@ -1355,6 +1425,7 @@ button:hover { background: rgba(255,255,255,.2); }`;
     clearTimeout(idleTimer);
     cancelAnimationFrame(rafId); rafId = 0;
     if (ui) { hide(); ui.host.remove(); ui.layer.remove(); ui.big.style.opacity = '0'; ui.volKey = ''; }
+    hideMenus();
     chip?.stop(); chip = null;
     video?.removeEventListener('seeked', pumpSeek);
     video?.removeEventListener('volumechange', onVolume);
