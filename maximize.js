@@ -85,6 +85,11 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 .row .body { fill: #fff; stroke: none; }
 .playing .play, .row :not(.playing) > svg > .pause { display: none; }
 .time { margin: 0 auto 0 8px; white-space: nowrap; }
+.row .rate { gap: 8px; padding: 0 8px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.row .rate.on .thumbs { fill: #fff; }
+.rate span:empty, .ratio:empty { display: none; }
+.ratio { padding: 0 8px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 1500px) { .rate span, .ratio, .save span { display: none; } }
 .row .pill { border: 1.5px solid #fff; height: 26px; min-width: 36px; border-radius: 6px; margin-right: 8px; padding: 0 6px; box-sizing: border-box; }
 .quality { white-space: nowrap; margin-right: 4px; }
 .menu { position: absolute; right: 28px; bottom: 56px; padding: 12px 18px; border-radius: 10px; background: rgba(0,0,0,.92);
@@ -92,6 +97,14 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
 .menu[hidden] { display: none; }
 .menu label { display: flex; align-items: center; gap: 12px; padding: 7px 0; cursor: pointer; white-space: nowrap; }
 .menu input { width: 22px; height: 22px; margin: 0; accent-color: #fff; }
+.lists { color-scheme: dark; max-height: min(60vh, 620px); overflow-y: auto; overscroll-behavior: contain; }
+.lists label span { flex: 1; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.lists button { all: unset; cursor: pointer; font-size: 20px; line-height: 1; padding: 0 2px 0 16px; opacity: .35; }
+.lists button.on, .lists button:hover { opacity: 1; }
+.row .save { gap: 8px; padding: 0 8px; box-sizing: border-box; margin-right: -8px; }
+.row .save.on .ribbon { fill: #fff; }
+.save span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.row .more { min-width: 28px; }
 .menu i { width: 16px; height: 16px; border-radius: 4px; }
 .row .shut, .locked .open { display: none; }
 .locked .shut { display: inline; }
@@ -255,6 +268,31 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     for (const [b, text] of [[back2m, '\u22122 min'], [back30, '\u221230'], [back, '\u221210'], [fwd, '+10'], [fwd30, '+30'], [fwd2m, '+2 min']]) b.textContent = text;
     for (const b of [back2m, back30, fwd30, fwd2m]) b.classList.add('far'); // hidden in a smaller window
     const time = el('div', 'time', row);
+    // Thumbs up / down with their numbers.
+    const rates = {};
+    for (const [kind, title, d] of [
+      ['like', 'Like', 'M7 10.5l4-8a2.5 2.5 0 0 1 2.5 2.5v4H19a2 2 0 0 1 2 2.3l-1.2 7.5A2 2 0 0 1 17.8 20.5H7zM7 10.5H3v10h4z'],
+      ['dislike', 'Dislike (the number is an estimate by Return YouTube Dislike)', 'M17 13.5l-4 8a2.5 2.5 0 0 1-2.5-2.5v-4H5a2 2 0 0 1-2-2.3l1.2-7.5A2 2 0 0 1 6.2 3.5H17zM17 13.5h4v-10h-4z'],
+    ]) {
+      const b = button(title, () => rate(kind));
+      b.classList.add('rate', 'opt');
+      icon(b, [['thumbs', d]]);
+      b.style.display = 'none'; // until YouTube's own button is found
+      rates[kind] = { b, n: el('span', '', b) };
+    }
+    const ratio = el('div', 'ratio', row);
+    ratio.title = 'Share of likes (from the estimated dislikes)';
+    // Save to a playlist: one button for the quick list, and a menu with all of them.
+    const save = button('', () => { const l = quickList(); if (l) setInList(l, !l.has); else openLists(); });
+    save.classList.add('save', 'opt');
+    icon(save, [['ribbon', 'M6 3h12v18l-6-4.5L6 21z']]);
+    const saveName = el('span', '', save);
+    const more = button('All playlists', () => (lists.hidden ? openLists() : (lists.hidden = true)));
+    more.classList.add('more', 'opt');
+    icon(more, [['', 'M6 15l6-6 6 6']]);
+    save.style.display = more.style.display = isYouTube && window === window.top ? '' : 'none';
+    const lists = el('div', 'menu lists', root);
+    lists.hidden = true;
     const cc = button('Subtitles (C)', toggleSubs);
     cc.textContent = 'CC';
     cc.classList.add('cc', 'pill');
@@ -269,6 +307,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     menu.hidden = true;
     const skip = button('Choose what is skipped', () => {
       menu.hidden = !menu.hidden;
+      lists.hidden = true;
       boxes.forEach(([cat, box]) => { box.checked = !skipOff.has(cat); });
     });
     skip.textContent = 'SKIP';
@@ -316,7 +355,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     const exit = button('Leave the maximized view (Esc)', leave);
     icon(exit, [['', 'M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6']]);
 
-    return { host, layer, subs, subsKey: '', big, bigTimer: 0, quality, menu, lock, row, play, cc, marks, marksKey: '', chap, vol, volume, pct, volKey: '', bar, heat, buf, played, head, tip, thumb, tipTime, time, hoverX: null };
+    return { save, saveName, lists, listsKey: '', rates, ratio, host, layer, subs, subsKey: '', big, bigTimer: 0, quality, menu, lock, row, play, cc, marks, marksKey: '', chap, vol, volume, pct, volKey: '', bar, heat, buf, played, head, tip, thumb, tipTime, time, hoverX: null };
   }
 
   // YouTube's "most replayed" graph, drawn from its data: { t, len, v } with times in seconds, v 0-1.
@@ -363,6 +402,114 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     } while (volAgain);
     volBusy = false;
     if (on && ui && r) drawVolume(r);
+  }
+
+  // ---------- thumbs up / down ----------
+
+  // YouTube's own (hidden) button does the work, so the vote goes to the user's account as usual.
+  // null while the page still shows the buttons of the previous video.
+  function rateButton(kind) {
+    if (!isYouTube || !board.id) return null;
+    const shorts = location.pathname.startsWith('/shorts/');
+    if (!shorts && document.querySelector('ytd-watch-flexy')?.getAttribute('video-id') !== board.id) return null;
+    return document.querySelector(`${shorts ? 'ytd-reel-video-renderer[is-active]' : 'ytd-watch-metadata'} ${kind}-button-view-model button`);
+  }
+  const rated = kind => rateButton(kind)?.getAttribute('aria-pressed') === 'true';
+  function rate(kind) {
+    const b = rateButton(kind), before = rated(kind);
+    if (!b) return;
+    b.click();
+    setTimeout(() => {
+      if (!on || !ui) return;
+      drawRates();
+      if (rateButton(kind) === b && rated(kind) === before) flash('YouTube did not take the vote. Are you signed in?', true, 2500);
+    }, 1200);
+  }
+  function drawRates() {
+    const like = rated('like'), dislike = rated('dislike');
+    // The user's own vote may already be in the estimate: only count a change made after it came.
+    const own = board.dislikes != null ? dislike - (board.disliked ??= dislike) : 0;
+    const counts = { like: board.likes?.[like ? 'like' : dislike ? 'dislike' : 'none'] ?? board.guess,
+      dislike: board.dislikes != null ? Math.max(0, board.dislikes + own) : null };
+    for (const [kind, { b, n }] of Object.entries(ui.rates)) {
+      const show = rateButton(kind) ? '' : 'none', text = counts[kind]?.toLocaleString() ?? '';
+      if (b.style.display !== show) b.style.display = show;
+      b.classList.toggle('on', kind === 'like' ? like : dislike);
+      if (n.textContent !== text) n.textContent = text;
+    }
+    const all = counts.like != null && counts.dislike != null && rateButton('like') ? counts.like + counts.dislike : 0;
+    const share = all ? (counts.like / all * 100).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' %' : '';
+    if (ui.ratio.textContent !== share) ui.ratio.textContent = share;
+  }
+
+  // ---------- playlists ----------
+
+  // The quick list is found by its name, so it works as soon as such a list exists. The star in the menu
+  // chooses another one; the choice is remembered.
+  let quickName = 'Talteen 6';
+  chrome.storage.local.get('quickList').then(r => { quickName = r.quickList || quickName; }).catch(() => {});
+  const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const quickList = () => board.lists?.find(l => sameName(l.title, quickName));
+  async function askLists(mine, edit) {
+    try {
+      return await chrome.runtime.sendMessage({ type: 'vmx-lists', id: mine.id, edit }) || { error: 'Could not reach YouTube' };
+    } catch { return { error: 'The extension was updated: reload the page' }; }
+  }
+  async function loadLists(mine) {
+    if (!mine.id || window !== window.top) return;
+    const r = await askLists(mine);
+    if (r.lists) mine.lists = r.lists;
+    mine.listsError = r.error || '';
+  }
+  async function openLists() {
+    const mine = board;
+    if (!mine.lists) await loadLists(mine);
+    if (!on || !ui || mine !== board) return;
+    if (!mine.lists) return flash(mine.listsError || 'The video is still loading', true, 2500);
+    if (!quickList()) flash(`No playlist called ${quickName}: choose one with the star`, true, 2500);
+    drawLists();
+    ui.menu.hidden = true;
+    ui.lists.hidden = false;
+  }
+  async function setInList(list, add) {
+    if (list.busy) return;
+    const mine = board;
+    list.busy = true;
+    const r = await askLists(mine, { list: list.id, add });
+    list.busy = false;
+    if (r.ok) list.has = add;
+    if (!on || !ui || mine !== board) return;
+    ui.listsKey = ''; // also puts the check mark back if it failed
+    drawLists();
+    flash(r.ok ? `${add ? 'Saved to' : 'Removed from'} ${list.title}` : r.error, true, r.ok ? 1500 : 2500);
+  }
+  function drawLists() {
+    const all = board.lists || [], quick = quickList();
+    const key = JSON.stringify([board.id, quickName, all.map(l => [l.id, l.title, l.has])]);
+    if (key === ui.listsKey) return;
+    ui.listsKey = key;
+    ui.save.classList.toggle('on', !!quick?.has);
+    ui.saveName.textContent = quickName;
+    ui.save.title = `${quick?.has ? 'Remove from' : 'Save to'} ${quickName}`;
+    ui.lists.replaceChildren(...all.map(l => {
+      const label = el('label', ''), box = el('input', '', label);
+      box.type = 'checkbox';
+      box.tabIndex = -1;
+      box.checked = l.has;
+      box.addEventListener('change', () => { box.blur(); setInList(l, box.checked); });
+      el('span', '', label).textContent = l.title;
+      const star = el('button', l === quick ? 'on' : '', label);
+      star.textContent = l === quick ? '\u2605' : '\u2606';
+      star.title = 'Use this list for the quick button';
+      star.tabIndex = -1;
+      star.addEventListener('click', e => {
+        e.preventDefault(); // not a click on the label
+        quickName = l.title;
+        try { chrome.storage.local.set({ quickList: quickName }).catch(() => {}); } catch { /* extension was reloaded */ }
+        drawLists();
+      });
+      return label;
+    }));
   }
 
   // ---------- video details and comments ----------
@@ -438,6 +585,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
   let level = 100, wheelRest = 0;
   function onWheel(e) {
     if (!ui || e.ctrlKey) return;
+    if (e.composedPath().includes(ui.lists)) return e.stopImmediatePropagation(); // scrolls by itself
     const dy = (e.deltaY || (e.shiftKey ? e.deltaX : 0)) * (e.deltaMode ? 33 : 1); // Shift can turn the wheel sideways
     e.stopImmediatePropagation();
     if (!e.shiftKey && !e.composedPath().includes(ui.vol) && wheelInfo(e, dy)) return;
@@ -693,17 +841,15 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     c.width = video.videoWidth;
     c.height = video.videoHeight;
     const time = fmt(video.currentTime).replaceAll(':', '.');
-    const title = document.title.replace(/^\(\d+\)\s*/, '').replace(/ - YouTube$/, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 100);
+    const title = document.title.replace(/^\(\d+\)\s*/, '').replace(/ - YouTube$/, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/^[\s.~]+/, '').trim().slice(0, 100);
     try {
       c.getContext('2d').drawImage(video, 0, 0);
-      c.toBlob(blob => {
+      c.toBlob(async blob => {
         if (!blob) return flash('Could not save the picture', true, 2500);
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${title || 'video'} ${time}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-        flash(`Picture saved (${c.width} \u00d7 ${c.height})`, true, 1800);
+        const url = URL.createObjectURL(blob), name = `${title || 'video'} ${time}.png`;
+        const ok = await chrome.runtime.sendMessage({ type: 'vmx-save', url, name }).catch(() => false);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        if (on && ui) flash(ok ? `Picture saved (${c.width} \u00d7 ${c.height})` : 'Could not save the picture', true, ok ? 1800 : 2500);
       }, 'image/png');
     } catch { flash('Could not save the picture', true, 2500); }
   }
@@ -762,7 +908,10 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
         mine.ready = !!(r.spec && r.chapters);
         if (mine.asked) return;
         mine.asked = true;
-        chrome.runtime.sendMessage({ type: 'vmx-heat', id: r.id }).then(list => { mine.heat = list || []; }).catch(() => {});
+        mine.id = r.id;
+        loadLists(mine);
+        chrome.runtime.sendMessage({ type: 'vmx-heat', id: r.id }).then(x => { mine.heat = x?.heat || []; mine.likes = x?.likes; }).catch(() => {});
+        chrome.runtime.sendMessage({ type: 'vmx-votes', id: r.id }).then(v => { mine.dislikes = v?.dislikes; mine.guess = v?.likes; }).catch(() => {});
         chrome.runtime.sendMessage({ type: 'vmx-sponsors', id: r.id }).then(list => {
           mine.segments = list || [];
           if (mine === board) lastT = null;
@@ -853,7 +1002,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     if (!ui) return;
     shown = false;
     ui.host.style.opacity = '0';
-    ui.menu.hidden = true;
+    ui.menu.hidden = ui.lists.hidden = true;
   }
 
   // ---------- mouse ----------
@@ -897,7 +1046,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     return area(n) >= area(video) * 0.6;
   }
 
-  const onVolumeUi = e => !!ui && !!e.composedPath?.().some(n => n === ui.vol || n === ui.menu || (n.localName === 'button' && ui.row.contains(n)));
+  const onVolumeUi = e => !!ui && !!e.composedPath?.().some(n => n === ui.vol || n === ui.menu || n === ui.lists || (n.localName === 'button' && ui.row.contains(n)));
 
   function onMouseMove(e) {
     document.documentElement.classList.remove('vmx-idle');
@@ -922,7 +1071,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       if (drag.relative) drag.t = clamp(drag.t + (step / ui.bar.getBoundingClientRect().width) * d * rate, 0, d);
       else drag.t = barFraction(e.clientX) * d;
     } else {
-      if (!drag.moved && Math.abs(e.clientX - drag.startX) < 6) return; // a plain click, not a drag (yet)
+      if (!drag.moved && Math.abs(e.clientX - drag.startX) <= 10) return; // a plain click, not a drag (yet)
       if (!drag.moved) { drag.moved = true; if (drag.wasPlaying) video.pause(); }
       // Movement since the last event, so Shift can be pressed or released mid-drag.
       const step = e.clientX - drag.lastX;
@@ -1004,7 +1153,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
     e.preventDefault();
     e.stopImmediatePropagation();
     if (onVolumeUi(e)) return;
-    const side = e.clientX < innerWidth / 4 ? -1 : e.clientX > innerWidth * 3 / 4 ? 1 : 0;
+    const side = e.clientX < innerWidth * 0.22 ? -1 : e.clientX > innerWidth * 0.78 ? 1 : 0;
     if (side && video && isFinite(video.duration) && onVideoSurface(e.composedPath()[0])) {
       video.currentTime = clamp(video.currentTime + side * 5, 0, video.duration);
       if (ui) flash(side < 0 ? '\u22125 s' : '+5 s');
@@ -1066,7 +1215,7 @@ html.vmx-scrolled ytd-popup-container > * { z-index: 2147483647 !important; }
       fitTimer = setTimeout(() => { ui.lock.classList.toggle('locked', locked); fitWindow('picture'); }, 900);
       lastT = null;
       readSubs();
-      subsTimer = setInterval(readSubs, 100);
+      subsTimer = setInterval(() => { readSubs(); if (shown) { drawRates(); drawLists(); } }, 100);
     }
     coverGaps(video, true);
     window.dispatchEvent(new Event('resize')); // let the site's player re-layout

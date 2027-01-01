@@ -111,6 +111,7 @@
   // the picture are handled here (maximized or not): wait a moment, and do nothing if a second
   // click follows.
   const WAIT = 250;
+  const SLOP = 10; // the mouse may move this much (px) during a click
   let down = null, clickTimer = 0, undo = null;
   const mainVideo = e => (e.target?.localName === 'video'
     && e.target.closest('#movie_player:not(.ytp-player-minimized):not(.ad-showing), #shorts-player:not(.ad-showing)') ? e.target : null);
@@ -118,9 +119,9 @@
 
   // Double-click near the left / right edge jumps 5 s, and each further quick click 5 s more.
   // The area has a curved inner side, like in YouTube's phone app, and it is drawn exactly where
-  // clicks count: faintly for a moment when the mouse comes on it, brighter on a jump.
+  // clicks count: faintly as long as the mouse is on it, brighter on a jump.
   const JUMP = 5;
-  const ZONE = 0.28, CURVE = 0.3; // width of the area (share of the picture), and how much of that is curve
+  const ZONE = 0.22, CURVE = 0.3; // width of the area (share of the picture), and how much of that is curve
   const sideOf = e => {
     const r = e.target.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
     const w = ZONE * (1 - CURVE + CURVE * Math.sqrt(Math.max(0, 1 - (2 * y - 1) ** 2)));
@@ -167,14 +168,24 @@
     text.textContent = label;
     text.style.opacity = arrows.style.opacity = strong ? 1 : 0.7;
     clearTimeout(zoneTimer);
-    zoneTimer = setTimeout(hideZone, strong ? 350 : 300);
+    // After a jump back to the faint look, if the mouse is still there.
+    if (strong) zoneTimer = setTimeout(() => (hinted ? showHint(v) : hideZone()), 350);
   }
   function hideZone() {
     clearTimeout(zoneTimer);
     if (zone) zone.box.style.opacity = '0';
   }
 
+  let hinted = 0; // the side where the mouse is now
+  const showHint = v => showZone(v, hinted, `${hinted < 0 ? '\u2212' : '+'}${JUMP} s`, false);
+  function dropHint() {
+    hinted = 0;
+    hideZone();
+  }
+
   function jump(v, side, first) {
+    hinted = side;
+
     const end = isFinite(v.duration) ? v.duration : Infinity;
     v.currentTime = Math.max(0, Math.min(v.currentTime + side * JUMP, end));
     total = first ? JUMP : total + JUMP;
@@ -185,26 +196,31 @@
       { duration: 120, delay: i * 70, fill: 'backwards' }));
   }
 
-  // The faint hint, once each time the mouse comes on the area.
-  let hinted = 0;
   window.addEventListener('mousemove', e => {
-    if (performance.now() < busyUntil) return; // a jump is being shown
     const v = !e.buttons && mainVideo(e), side = v ? sideOf(e) : 0;
     if (side === hinted) return;
     hinted = side;
-    if (side) showZone(v, side, `${JUMP} s`, false);
+    if (performance.now() < busyUntil) return; // a jump is being shown, its timer does the rest
+    if (side) showHint(v);
     else hideZone();
   }, { capture: true, passive: true });
+  // The mouse left the window, or the picture changes place or size: gone until the mouse moves again.
+  document.documentElement.addEventListener('mouseleave', dropHint);
+  window.addEventListener('resize', dropHint);
+  window.addEventListener('wheel', () => { if (hinted && window.__vmx?.isOn()) dropHint(); }, { capture: true, passive: true });
 
   window.addEventListener('mousedown', e => { down = { x: e.clientX, y: e.clientY, at: e.timeStamp }; }, true);
   window.addEventListener('click', e => {
     const v = mainVideo(e);
     if (!v || e.button !== 0 || !e.detail) return;
     // Not a plain click: a drag (scrubbing), or a long press (YouTube's 2x speed).
-    if (down && (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.timeStamp - down.at > 400)) return;
+    if (down && (Math.hypot(e.clientX - down.x, e.clientY - down.y) > SLOP || e.timeStamp - down.at > 400)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     clearTimeout(clickTimer);
+    const side = sideOf(e);
+    if (side) return edgeClick(e, v, side);
+    edge = null;
     if (e.detail === 1) {
       undo = null;
       clickTimer = setTimeout(() => { toggle(v); undo = v; }, WAIT);
@@ -214,9 +230,25 @@
       toggle(undo);
       undo = null;
     }
-    const side = sideOf(e);
-    if (side) jump(v, side, e.detail === 2);
   }, true);
+
+  // On the jump areas double-clicks are counted here: the browser sees two single clicks if the mouse
+  // moves a little between them, and the video would pause. Right after a jump one click is enough.
+  const EDGE_WAIT = 500, CHAIN = 800;
+  let edge = null; // the latest click there: { side, at, jumped }
+  function edgeClick(e, v, side) {
+    const gap = edge?.side === side ? e.timeStamp - edge.at : Infinity;
+    const more = edge?.jumped && gap < CHAIN;
+    if (more || gap < EDGE_WAIT || e.detail === 2) {
+      if (undo) toggle(undo); // a very slow double-click: the first click already had its effect
+      undo = null;
+      edge = { side, at: e.timeStamp, jumped: true };
+      return jump(v, side, !more);
+    }
+    edge = { side, at: e.timeStamp, jumped: false };
+    undo = null;
+    clickTimer = setTimeout(() => { toggle(v); undo = v; }, EDGE_WAIT);
+  }
 
   // YouTube changes pages without reloading, so keep checking that the button is there.
   ensureButton();

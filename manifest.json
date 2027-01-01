@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Video Max",
-  "version": "1.15.0",
-  "description": "Fill the browser window with the video (YouTube, Twitch, Areena, SharePoint and most other players) and hide the page and browser UI. Toggle with Alt+Shift+V or Esc.",
-  "permissions": ["scripting", "storage", "activeTab"],
+  "version": "1.22.0",
+  "description": "Fill the screen with the video (YouTube, Twitch, Areena, SharePoint and most other players) and hide the page and browser UI. Toggle with Alt+Shift+V or Esc.",
+  "permissions": ["scripting", "storage", "activeTab", "downloads"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*", "https://m.youtube.com/*"],
-      "js": ["youtube-button.js", "youtube-skip.js", "youtube-quality.js"],
+      "js": ["youtube-button.js", "youtube-skip.js", "youtube-quality.js", "youtube-thumbs.js"],
       "run_at": "document_idle"
     }
   ],

@@ -42,6 +42,29 @@ function flashError(tabId) {
   setTimeout(() => chrome.action.setBadgeText({ text: '', tabId }), 2500);
 }
 
+const boundsOf = w => ({ left: w.left, top: w.top, width: w.width, height: w.height });
+
+// Where a new window goes when the original one is gone: its old place, or if the popup was moved
+// to another monitor, there (the old size in the middle of a full screen popup).
+function homeBounds(popup, old) {
+  const x = old.left + old.width / 2, y = old.top + old.height / 2;
+  if (x >= popup.left && x < popup.left + popup.width && y >= popup.top && y < popup.top + popup.height) return old;
+  if (popup.state === 'normal') return boundsOf(popup);
+  const width = Math.min(old.width, popup.width), height = Math.min(old.height, popup.height);
+  return { width, height, left: Math.round(popup.left + (popup.width - width) / 2), top: Math.round(popup.top + (popup.height - height) / 2) };
+}
+
+// Put a window on the monitor where the bounds are. A window fills the monitor it is on,
+// so if the browser opened it on another one, move it first.
+async function place(id, bounds, state) {
+  if (state === 'normal') return chrome.windows.update(id, { state: 'normal', ...bounds });
+  const w = await chrome.windows.get(id);
+  const x = w.left + w.width / 2, y = w.top + w.height / 2;
+  const there = x >= bounds.left && x < bounds.left + bounds.width && y >= bounds.top && y < bounds.top + bounds.height;
+  if (!there) await chrome.windows.update(id, { state: 'normal', ...bounds });
+  await chrome.windows.update(id, { state });
+}
+
 async function enter(tab) {
   let ok = false;
   try { ok = await pageOn(tab.id); } catch { /* e.g. brave:// or edge:// pages */ }
@@ -49,16 +72,15 @@ async function enter(tab) {
 
   const win = await chrome.windows.get(tab.windowId);
   await chrome.storage.session.set({
-    [key(tab.id)]: { windowId: win.id, index: tab.index, wasMax: win.state === 'maximized' },
+    [key(tab.id)]: { windowId: win.id, index: tab.index, wasMax: win.state === 'maximized', bounds: boundsOf(win) },
   });
   if (win.type !== 'normal') return; // already in a bare window
 
-  // Size the popup from the YouTube tab's own window. Brave tends to reuse the size of the
-  // last popup (or another window), so set the bounds again after creating it.
-  const bounds = { left: win.left, top: win.top, width: win.width, height: win.height };
+  // The video gets the whole screen (no title bar, no taskbar), on the monitor of the tab's own
+  // window. Brave tends to open a popup where the last one was, so place() checks the monitor.
+  const bounds = boundsOf(win);
   const popup = await chrome.windows.create({ tabId: tab.id, type: 'popup', focused: true, ...bounds });
-  const fit = () => chrome.windows.update(popup.id,
-    win.state === 'maximized' ? { state: 'maximized' } : { state: 'normal', ...bounds }).catch(() => {});
+  const fit = () => place(popup.id, bounds, 'fullscreen').catch(() => {});
   await fit();
   setTimeout(fit, 200); // once more after the window manager has settled
 }
@@ -80,13 +102,14 @@ async function exit(tabId, st) {
   } catch {
     // Original window is gone, or the browser refuses to move tabs out of a popup:
     // put the tab in a fresh normal window, then try to move it home from there.
-    const bounds = st.wasMax ? { state: 'maximized' }
-      : { left: popup.left, top: popup.top, width: popup.width, height: popup.height };
+    // (A window with only this tab closed when the tab left it.)
+    const bounds = homeBounds(popup, st.bounds);
     const w = await chrome.windows.create({ tabId, type: 'normal', focused: true, ...bounds });
     dest = w;
     if (orig) {
       try { await chrome.tabs.move(tabId, { windowId: orig.id, index: st.index }); dest = orig; } catch { /* stay in w */ }
     }
+    if (dest === w) await place(w.id, bounds, st.wasMax ? 'maximized' : 'normal').catch(() => {});
   }
   await chrome.tabs.update(tabId, { active: true });
   await chrome.windows.update(dest.id, { focused: true });
@@ -147,7 +170,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // the reply comes later
 });
 
-// The "most replayed" graph. YouTube no longer keeps this data where scripts can read it, so ask its
+// The "most replayed" graph and the exact number of likes. YouTube no longer keeps this data where scripts can read it, so ask its
 // own API for the video again, from the page itself.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== 'vmx-heat' || !sender.tab) return;
@@ -160,13 +183,131 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ context: window.ytcfg.get('INNERTUBE_CONTEXT'), videoId: id }),
       });
-      const muts = (await res.json()).frameworkUpdates?.entityBatchUpdate?.mutations || [];
+      const data = await res.json();
+      const buttons = (data.contents?.twoColumnWatchNextResults?.results?.results?.contents || [])
+        .flatMap(c => c.videoPrimaryInfoRenderer?.videoActions?.menuRenderer?.topLevelButtons || [])
+        .map(b => b.segmentedLikeDislikeButtonViewModel).find(Boolean);
+      const count = buttons?.likeCountEntity;
+      const num = v => (v == null || v === '' || !isFinite(v) ? null : +v);
+      let likes = count && { none: num(count.likeCountIfIndifferentNumber), like: num(count.likeCountIfLikedNumber), dislike: num(count.likeCountIfDislikedNumber) };
+      if (likes?.none == null) {
+        // Some videos have the number only in the text for screen readers ("... along with 1,234 other
+        // people"), where the user's own like is counted in.
+        const text = buttons?.likeButtonViewModel?.likeButtonViewModel?.toggleButtonViewModel?.toggleButtonViewModel
+          ?.defaultButtonViewModel?.buttonViewModel?.accessibilityText;
+        const n = parseInt((text || '').replace(/\D/g, ''), 10);
+        likes = n > 0 ? { none: n - 1, like: n, dislike: n - 1 } : null;
+      }
+      const muts = data.frameworkUpdates?.entityBatchUpdate?.mutations || [];
       const list = muts.map(m => m.payload?.macroMarkersListEntity)
         .find(e => e?.externalVideoId === id && e.markersList?.markerType === 'MARKER_TYPE_HEATMAP');
-      return (list?.markersList.markers || []).map(m => ({
+      const heat = (list?.markersList.markers || []).map(m => ({
         t: m.startMillis / 1000, len: m.durationMillis / 1000, v: m.intensityScoreNormalized || 0 }));
+      return { heat, likes };
     },
-  }).then(([res]) => reply(res?.result ?? []), () => reply([]));
+  }).then(([res]) => reply(res?.result ?? null), () => reply(null));
+  return true; // the reply comes later
+});
+
+// Likes and dislikes of a video from Return YouTube Dislike (returnyoutubedislikeapi.com). YouTube
+// keeps the number of dislikes to itself, so that one is an estimate. The service has to be told
+// the video's id, but gets no cookies. Answers are kept until the browser closes.
+// It allows 100 requests a minute: polite ones (thumbnails) stop before that and get { wait: ms }.
+let asked = [], blockedUntil = 0;
+async function getVotes(id, polite) {
+  const name = 'votes' + id;
+  const saved = (await chrome.storage.session.get(name))[name];
+  if (saved) return saved;
+  const now = Date.now();
+  asked = asked.filter(t => now - t < 60000);
+  if (polite && (now < blockedUntil || asked.length >= 80)) return { wait: Math.max(blockedUntil - now, 5000) };
+  asked.push(now);
+  const res = await fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(id)}`,
+    { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (res.status === 429) { blockedUntil = Date.now() + 60000; return { wait: 60000 }; }
+  if (!res.ok) return null;
+  const { likes, dislikes } = await res.json();
+  if (!Number.isFinite(likes) || !Number.isFinite(dislikes)) return null;
+  const votes = { likes, dislikes };
+  chrome.storage.session.set({ [name]: votes }).catch(() => {});
+  return votes;
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-votes' || !sender.tab) return;
+  getVotes(msg.id, msg.polite).then(reply, () => reply(null));
+  return true; // the reply comes later
+});
+
+// The user's playlists, and which of them have the video. With msg.edit ({ list, add }) the video is first
+// added to a list or removed from it. Uses the same calls as YouTube's own Save menu, in the page,
+// signed the way YouTube's page signs them. Replies { lists } or { error }.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-lists' || !sender.tab) return;
+  chrome.scripting.executeScript({
+    target: { tabId: sender.tab.id, frameIds: [sender.frameId] },
+    world: 'MAIN',
+    args: [msg.id, msg.edit ?? null],
+    func: async (id, edit) => {
+      const cfg = k => window.ytcfg?.get(k);
+      const cookie = name => document.cookie.split('; ').find(c => c.startsWith(name + '='))?.slice(name.length + 1);
+      const secret = cookie('SAPISID') || cookie('__Secure-3PAPISID');
+      if (!secret || cfg('LOGGED_IN') === false) return { error: 'Sign in to YouTube to use playlists' };
+      const call = async (path, body) => {
+        const time = Math.floor(Date.now() / 1000);
+        const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(`${time} ${secret} ${location.origin}`));
+        const headers = { 'Content-Type': 'application/json', 'X-Origin': location.origin, 'X-Goog-AuthUser': String(cfg('SESSION_INDEX') ?? 0),
+          Authorization: `SAPISIDHASH ${time}_${[...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('')}` };
+        if (cfg('DELEGATED_SESSION_ID')) headers['X-Goog-PageId'] = cfg('DELEGATED_SESSION_ID'); // a brand channel
+        const res = await fetch(`/youtubei/v1/${path}?prettyPrint=false`, { method: 'POST', headers,
+          body: JSON.stringify({ context: cfg('INNERTUBE_CONTEXT'), ...body }) });
+        if (!res.ok) throw new Error(`YouTube answered ${res.status}`);
+        return res.json();
+      };
+      try {
+        if (edit) {
+          const r = await call('browse/edit_playlist', { playlistId: edit.list, actions: [edit.add
+            ? { action: 'ACTION_ADD_VIDEO', addedVideoId: id } : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: id }] });
+          if (r.status !== 'STATUS_SUCCEEDED') return { error: 'YouTube did not change the playlist' };
+          return { ok: true };
+        }
+        const data = await call('playlist/get_add_to_playlist', { videoIds: [id], excludeWatchLater: false });
+        // The answer has an older and a newer form: look for both, wherever they are.
+        const lists = [];
+        const find = (o, key) => {
+          if (!o || typeof o !== 'object') return undefined;
+          if (typeof o[key] === 'string') return o[key];
+          for (const k in o) { const v = find(o[k], key); if (v) return v; }
+          return undefined;
+        };
+        const walk = o => {
+          if (!o || typeof o !== 'object') return;
+          const a = o.playlistAddToOptionRenderer, b = o.toggleableListItemViewModel;
+          if (a) lists.push({ id: a.playlistId, title: a.title?.simpleText || a.title?.runs?.map(r => r.text).join('') || '', has: a.containsSelectedVideos === 'ALL' });
+          else if (b) lists.push({ id: find(b, 'playlistId'), title: find(b.defaultListItem?.listItemViewModel?.title, 'content') || '', has: !!b.isToggled });
+          else for (const k in o) walk(o[k]);
+        };
+        walk(data);
+        const good = lists.filter((l, i) => l.id && l.title && lists.findIndex(m => m.id === l.id) === i);
+        return good.length ? { lists: good } : { error: 'Could not read your playlists' };
+      } catch (err) { return { error: String(err.message || err) }; }
+    },
+  }).then(([res]) => reply(res?.result ?? null), () => reply(null));
+  return true; // the reply comes later
+});
+
+// Save a picture in the folder "Video Max" in the browser's download folder (the only place where an
+// extension can save; a folder link can lead from there to Pictures, see README). Replies true once saved.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'vmx-save' || !sender.tab) return;
+  (async () => {
+    const id = await chrome.downloads.download({ url: msg.url, filename: 'Video Max/' + msg.name, conflictAction: 'uniquify', saveAs: false });
+    for (let i = 0; i < 100; i++) {
+      const [d] = await chrome.downloads.search({ id });
+      if (d?.state !== 'in_progress') return d?.state === 'complete';
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return true; // still being written
+  })().then(reply, () => reply(false));
   return true; // the reply comes later
 });
 
@@ -281,7 +422,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 chrome.runtime.onInstalled.addListener(async () => {
   const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
   for (const t of tabs) {
-    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js', 'youtube-skip.js', 'youtube-quality.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['youtube-button.js', 'youtube-skip.js', 'youtube-quality.js', 'youtube-thumbs.js'] }).catch(() => {});
   }
 });
 
